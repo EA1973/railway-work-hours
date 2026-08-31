@@ -585,7 +585,7 @@ textarea{resize:vertical;min-height:70px}
 
     <!-- 版本号 -->
     <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
-      铁路工时管家 v<span id="app-version">5.8.1</span>
+      铁路工时管家 v<span id="app-version">5.8.2</span>
     </div>
   </section>
 
@@ -863,7 +863,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <script>
-var APP_VERSION = '5.8.1';
+var APP_VERSION = '5.8.2';
 
 (function webpackUniversalModuleDefinition(root, factory) {
 	if(typeof exports === 'object' && typeof module === 'object')
@@ -12236,6 +12236,17 @@ document.addEventListener('deviceready', function() {
 function checkFirstSetup() {
   // 已完成首次设置则跳过
   if (localStorage.getItem('setupCompleted') === 'true') return;
+  // 兼容旧版本：从错误的 'profile' key 迁移数据
+  try {
+    var oldProfile = localStorage.getItem('profile');
+    if (oldProfile) {
+      var op = JSON.parse(oldProfile);
+      if (op && op.name) {
+        setProfile(op);
+        localStorage.removeItem('profile');
+      }
+    }
+  } catch(e) {}
   // 已填写个人信息则标记完成并跳过（覆盖更新场景）
   try {
     var p = getProfile();
@@ -12257,7 +12268,7 @@ function completeSetup() {
   if (!role) { showToast('请选择担当职务', 'error'); return; }
   // 保存个人设置
   var profile = { name: name, employeeId: employeeId, defaultRole: role, defaultTrainType: trainType };
-  localStorage.setItem('profile', JSON.stringify(profile));
+  setProfile(profile);
   localStorage.setItem('setupCompleted', 'true');
   // 关闭弹窗
   document.getElementById('setup-modal').classList.remove('active');
