@@ -585,7 +585,7 @@ textarea{resize:vertical;min-height:70px}
 
     <!-- 版本号 -->
     <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
-      铁路工时管家 v<span id="app-version">5.8.2</span>
+      铁路工时管家 v<span id="app-version">5.8.3</span>
     </div>
   </section>
 
@@ -863,7 +863,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <script>
-var APP_VERSION = '5.8.2';
+var APP_VERSION = '5.8.3';
 
 (function webpackUniversalModuleDefinition(root, factory) {
 	if(typeof exports === 'object' && typeof module === 'object')
@@ -12201,6 +12201,7 @@ document.addEventListener('click', function(e) {
 
 document.addEventListener('DOMContentLoaded', function() {
   initData();
+  checkFirstSetup();
   handleRoute();
   window.addEventListener('resize', function() {
     if (currentPage === 'dashboard') renderTrendChart();
@@ -12255,8 +12256,18 @@ function checkFirstSetup() {
       return;
     }
   } catch(e) {}
+  // 已有任何工时记录或费用记录，也认为不是首次安装（覆盖更新场景）
+  try {
+    var wh = getWorkHours();
+    var ex = getExpenses();
+    if ((wh && wh.length > 0) || (ex && ex.length > 0)) {
+      localStorage.setItem('setupCompleted', 'true');
+      return;
+    }
+  } catch(e) {}
   // 显示引导弹窗
-  document.getElementById('setup-modal').classList.add('active');
+  var modal = document.getElementById('setup-modal');
+  if (modal) modal.classList.add('active');
 }
 function completeSetup() {
   var name = document.getElementById('setup-name').value.trim();
@@ -12278,8 +12289,7 @@ function completeSetup() {
   if (typeof loadSettings === 'function') loadSettings();
 }
 // 页面加载完成后检查
-document.addEventListener('DOMContentLoaded', checkFirstSetup);
-if (document.readyState !== 'loading') checkFirstSetup();
+// checkFirstSetup 在 DOMContentLoaded 的 initData 之后调用（见上方初始化函数）
 </script>
 </body>
 </html>
