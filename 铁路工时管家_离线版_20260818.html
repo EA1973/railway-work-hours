@@ -166,6 +166,21 @@ textarea{resize:vertical;min-height:70px}
       </div>
     </div>
 
+    <div class="card" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+        <div>
+          <div class="section-title" style="margin-bottom:4px"><span style="display:inline-flex;width:20px;height:20px;border-radius:4px;background:#fef3c7;color:#d97706;align-items:center;justify-content:center;font-size:11px">💰</span>
+            预估发薪日
+          </div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px" id="payday-date-text">每月18号发薪（遇周末调整）</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:20px;font-weight:700;color:#d97706;font-variant-numeric:tabular-nums"><span id="payday-countdown">--</span> 天</div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px">距离发薪</div>
+        </div>
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
         <div>
@@ -570,7 +585,7 @@ textarea{resize:vertical;min-height:70px}
 
     <!-- 版本号 -->
     <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
-      铁路工时管家 v<span id="app-version">5.7.0</span>
+      铁路工时管家 v<span id="app-version">5.8.0</span>
     </div>
   </section>
 
@@ -644,7 +659,7 @@ textarea{resize:vertical;min-height:70px}
         <div class="form-group">
           <label>默认客货类型</label>
           <select id="setup-trainType">
-            <option value="">不设置</option>
+            <option value="" selected>不设置</option>
             <option value="passenger">客车</option>
             <option value="freight">货车</option>
           </select>
@@ -848,7 +863,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <script>
-var APP_VERSION = '5.7.0';
+var APP_VERSION = '5.8.0';
 
 (function webpackUniversalModuleDefinition(root, factory) {
 	if(typeof exports === 'object' && typeof module === 'object')
@@ -11327,14 +11342,30 @@ function getDateRange(dimension) {
   var start, end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (dimension === 'day') {
     start = new Date(end);
-  } else if (dimension === 'week') {
-    var day = end.getDay() || 7;
-    start = new Date(end);
-    start.setDate(end.getDate() - day + 1);
   } else {
-    start = new Date(end.getFullYear(), end.getMonth(), 1);
+    var y = end.getFullYear(), m = end.getMonth(), d = end.getDate();
+    if (d <= 25) {
+      start = new Date(y, m - 1, 26);
+      end = new Date(y, m, 25);
+    } else {
+      start = new Date(y, m, 26);
+      end = new Date(y, m + 1, 25);
+    }
   }
   return { start: dateStr(start), end: dateStr(end) };
+}
+function getPayPeriodRange() {
+  var now = new Date();
+  var y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  var start, end;
+  if (d <= 25) {
+    start = new Date(y, m - 1, 26);
+    end = new Date(y, m, 25);
+  } else {
+    start = new Date(y, m, 26);
+    end = new Date(y, m + 1, 25);
+  }
+  return { start: dateStr(start), end: dateStr(end), startDate: start, endDate: end };
 }
 function dateStr(d) {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
@@ -11343,8 +11374,37 @@ function inRange(dateStrVal, range) {
   return dateStrVal >= range.start && dateStrVal <= range.end;
 }
 
+
+function getNextPayday() {
+  var now = new Date();
+  var y = now.getFullYear(), m = now.getMonth();
+  var payday = new Date(y, m, 18);
+  var day = payday.getDay();
+  if (day === 6) payday.setDate(17);
+  else if (day === 0) payday.setDate(19);
+  var today = new Date(y, m, now.getDate());
+  if (today > payday) {
+    payday = new Date(y, m + 1, 18);
+    day = payday.getDay();
+    if (day === 6) payday.setDate(17);
+    else if (day === 0) payday.setDate(19);
+  }
+  return payday;
+}
+function renderPaydayCountdown() {
+  var payday = getNextPayday();
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var diff = Math.ceil((payday - today) / (1000 * 60 * 60 * 24));
+  var countEl = document.getElementById('payday-countdown');
+  var dateEl = document.getElementById('payday-date-text');
+  if (countEl) countEl.textContent = diff <= 0 ? '今天' : diff;
+  if (dateEl) dateEl.textContent = payday.getFullYear() + '年' + (payday.getMonth()+1) + '月' + payday.getDate() + '日发薪（遇周末调整）';
+}
+
 // ---------- 概览页 ----------
 function renderDashboard() {
+  renderPaydayCountdown();
   var range = getDateRange(dashboardDimension);
   var profile = getProfile();
   var userRole = profile.defaultRole || '';
@@ -11376,9 +11436,8 @@ function renderDashboard() {
 
   // 本月工时进度
   var monthStandard = 166;
-  var now = new Date();
-  var monthPrefix = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
-  var monthHours = getWorkHours().filter(function(w) { return (w.date || '').startsWith(monthPrefix) && (!userRole || w.role === userRole); })
+  var payPeriod = getPayPeriodRange();
+  var monthHours = getWorkHours().filter(function(w) { return inRange(w.date, payPeriod) && (!userRole || w.role === userRole); })
     .reduce(function(s, w) { return s + w.duration; }, 0) / 60;
   var remain = Math.max(0, monthStandard - monthHours);
   var pct = Math.min(100, (monthHours / monthStandard) * 100);
@@ -11921,14 +11980,11 @@ function renderSettings() {
     descEl.textContent = '月标准166h · 超劳起算176h/月';
   }
   var all = getWorkHours();
-  var now = new Date();
-  var y = now.getFullYear();
-  var m = String(now.getMonth()+1).padStart(2,'0');
-  var monthPrefix = y + '-' + m;
-  var overtimeThresholdMin = 176 * 60; // 超劳起算176小时
+  var payPeriod = getPayPeriodRange();
+  var overtimeThresholdMin = 176 * 60;
 
   ['driver', 'assistant'].forEach(function(role) {
-    var list = all.filter(function(wh){ return wh.role === role && (wh.date || '').startsWith(monthPrefix); });
+    var list = all.filter(function(wh){ return wh.role === role && inRange(wh.date, payPeriod); });
     var totalMin = list.reduce(function(s, wh) { return s + wh.duration; }, 0);
     var overtime = Math.max(0, totalMin - overtimeThresholdMin);
     var rate = role === 'driver' ? c.driverOvertimeRate : c.assistantOvertimeRate;
@@ -11938,6 +11994,13 @@ function renderSettings() {
     if (timeEl) timeEl.textContent = formatDuration(overtime);
     if (payEl) payEl.textContent = '¥' + pay.toFixed(2);
   });
+  var profile = getProfile();
+  var userRole = profile.defaultRole || '';
+  var driverCard = document.getElementById('ovt-driver-card');
+  var assistantCard = document.getElementById('ovt-assistant-card');
+  if (userRole === 'driver') { if (assistantCard) assistantCard.style.display = 'none'; if (driverCard) driverCard.style.display = ''; }
+  else if (userRole === 'assistant') { if (driverCard) driverCard.style.display = 'none'; if (assistantCard) assistantCard.style.display = ''; }
+  else { if (driverCard) driverCard.style.display = ''; if (assistantCard) assistantCard.style.display = ''; }
   renderSectionExpenses();
   renderSectionRatesForm();
 }
