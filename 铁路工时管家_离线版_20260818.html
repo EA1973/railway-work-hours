@@ -570,7 +570,7 @@ textarea{resize:vertical;min-height:70px}
 
     <!-- 版本号 -->
     <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
-      铁路工时管家 v<span id="app-version">5.5.0</span>
+      铁路工时管家 v<span id="app-version">5.7.0</span>
     </div>
   </section>
 
@@ -620,6 +620,47 @@ textarea{resize:vertical;min-height:70px}
     <div class="modal-footer">
       <button type="button" class="btn btn-secondary" onclick="closeModal('add-section-modal')">取消</button>
       <button type="button" class="btn btn-primary" onclick="confirmAddSection()">确认添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 首次设置引导 Modal -->
+<div class="modal-overlay active" id="setup-modal" style="z-index:9999">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <div class="modal-title">欢迎使用铁路工时管家</div>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:13px;color:#64748b;margin-bottom:16px;line-height:1.6">请先填写基本信息，系统将根据您的设置自动填充相关字段。所有数据仅保存在本地。</p>
+      <div class="form-group">
+        <label>姓名 *</label>
+        <input type="text" id="setup-name" placeholder="请输入姓名">
+      </div>
+      <div class="form-group">
+        <label>工号 *</label>
+        <input type="text" id="setup-employeeId" placeholder="请输入工号">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>默认客货类型</label>
+          <select id="setup-trainType">
+            <option value="">不设置</option>
+            <option value="passenger">客车</option>
+            <option value="freight">货车</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>担当职务 *</label>
+          <select id="setup-role">
+            <option value="">请选择</option>
+            <option value="driver">司机</option>
+            <option value="assistant">副司机</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" onclick="completeSetup()" style="width:100%">开始使用</button>
     </div>
   </div>
 </div>
@@ -807,7 +848,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <script>
-var APP_VERSION = '5.5.0';
+var APP_VERSION = '5.7.0';
 
 (function webpackUniversalModuleDefinition(root, factory) {
 	if(typeof exports === 'object' && typeof module === 'object')
@@ -12127,6 +12168,44 @@ document.addEventListener('deviceready', function() {
     }
   }, false);
 }, false);
+
+// ---------- 首次设置引导 ----------
+function checkFirstSetup() {
+  // 已完成首次设置则跳过
+  if (localStorage.getItem('setupCompleted') === 'true') return;
+  // 已填写个人信息则标记完成并跳过
+  try {
+    var p = JSON.parse(localStorage.getItem('profile') || '{}');
+    if (p.name && p.employeeId && p.defaultRole) {
+      localStorage.setItem('setupCompleted', 'true');
+      return;
+    }
+  } catch(e) {}
+  // 显示引导弹窗
+  document.getElementById('setup-modal').classList.add('active');
+}
+function completeSetup() {
+  var name = document.getElementById('setup-name').value.trim();
+  var employeeId = document.getElementById('setup-employeeId').value.trim();
+  var trainType = document.getElementById('setup-trainType').value;
+  var role = document.getElementById('setup-role').value;
+  if (!name) { showToast('请输入姓名', 'error'); return; }
+  if (!employeeId) { showToast('请输入工号', 'error'); return; }
+  if (!role) { showToast('请选择担当职务', 'error'); return; }
+  // 保存个人设置
+  var profile = { name: name, employeeId: employeeId, defaultRole: role, defaultTrainType: trainType };
+  localStorage.setItem('profile', JSON.stringify(profile));
+  localStorage.setItem('setupCompleted', 'true');
+  // 关闭弹窗
+  document.getElementById('setup-modal').classList.remove('active');
+  showToast('设置完成，欢迎使用！', 'success');
+  // 刷新页面数据
+  if (typeof renderHome === 'function') renderHome();
+  if (typeof loadSettings === 'function') loadSettings();
+}
+// 页面加载完成后检查
+document.addEventListener('DOMContentLoaded', checkFirstSetup);
+if (document.readyState !== 'loading') checkFirstSetup();
 </script>
 </body>
 </html>
