@@ -590,6 +590,34 @@ textarea{resize:vertical;min-height:70px}
   </div>
 </nav>
 
+<!-- 新增区段 Modal -->
+<div class="modal-overlay" id="add-section-modal">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-header">
+      <div class="modal-title">新增区段</div>
+      <button class="modal-close" onclick="closeModal('add-section-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>区段名称 *</label>
+        <input type="text" id="new-section-name" placeholder="如：拉萨-那曲">
+      </div>
+      <div class="form-group">
+        <label>分类 *</label>
+        <select id="new-section-cat">
+          <option value="down">下行</option>
+          <option value="up">上行</option>
+          <option value="short">倒短</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('add-section-modal')">取消</button>
+      <button type="button" class="btn btn-primary" onclick="confirmAddSection()">确认添加</button>
+    </div>
+  </div>
+</div>
+
 <!-- 工时录入 Modal -->
 <div class="modal-overlay" id="wh-modal">
   <div class="modal">
@@ -11934,16 +11962,20 @@ function saveSectionRates() {
   showToast('区段费用标准已保存', 'success');
 }
 function showAddSection() {
-  var name = prompt('请输入新区段名称');
-  if (!name || !name.trim()) return;
-  name = name.trim();
-  var cat = prompt('分类：up=上行, down=下行, short=倒短', 'short');
-  if (!['up','down','short'].includes(cat)) cat = 'short';
+  document.getElementById('new-section-name').value = '';
+  document.getElementById('new-section-cat').value = 'short';
+  openModal('add-section-modal');
+}
+function confirmAddSection() {
+  var name = document.getElementById('new-section-name').value.trim();
+  var cat = document.getElementById('new-section-cat').value;
+  if (!name) { showToast('请输入区段名称', 'error'); return; }
   if (addSection(name, cat)) {
     var rates = getSectionRates();
     if (rates[name] == null) rates[name] = 0;
     setSectionRates(rates);
     renderSectionRatesForm();
+    closeModal('add-section-modal');
     showToast('区段已添加：' + name, 'success');
   } else {
     showToast('该区段已存在', 'error');
