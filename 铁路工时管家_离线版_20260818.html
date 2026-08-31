@@ -12095,6 +12095,30 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 
+
+// ---------- 安卓返回键处理 ----------
+document.addEventListener('deviceready', function() {
+  document.addEventListener('backbutton', function(e) {
+    e.preventDefault();
+    // 查找所有打开的 Modal
+    var openModals = document.querySelectorAll('.modal-overlay.active');
+    if (openModals.length > 0) {
+      var topModal = openModals[openModals.length - 1];
+      var modalId = topModal.id;
+      // 扫码 Modal 特殊处理：停止摄像头
+      if (modalId === 'qr-modal') {
+        closeQrScanner();
+      } else {
+        closeModal(modalId);
+      }
+    } else {
+      // 没有 Modal 打开，退出应用
+      if (navigator.app && navigator.app.exitApp) {
+        navigator.app.exitApp();
+      }
+    }
+  }, false);
+}, false);
 </script>
 </body>
 </html>
