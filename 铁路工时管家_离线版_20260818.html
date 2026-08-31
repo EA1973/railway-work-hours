@@ -585,7 +585,7 @@ textarea{resize:vertical;min-height:70px}
 
     <!-- 版本号 -->
     <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
-      铁路工时管家 v<span id="app-version">5.8.3</span>
+      铁路工时管家 v<span id="app-version">5.8.4</span>
     </div>
   </section>
 
@@ -640,7 +640,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <!-- 首次设置引导 Modal -->
-<div class="modal-overlay active" id="setup-modal" style="z-index:9999">
+<div class="modal-overlay" id="setup-modal" style="z-index:9999">
   <div class="modal" style="max-width:420px">
     <div class="modal-header">
       <div class="modal-title">欢迎使用铁路工时管家</div>
@@ -863,7 +863,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <script>
-var APP_VERSION = '5.8.3';
+var APP_VERSION = '5.8.4';
 
 (function webpackUniversalModuleDefinition(root, factory) {
 	if(typeof exports === 'object' && typeof module === 'object')
@@ -12235,6 +12235,9 @@ document.addEventListener('deviceready', function() {
 
 // ---------- 首次设置引导 ----------
 function checkFirstSetup() {
+  // 先确保引导弹窗关闭
+  var setupModal = document.getElementById('setup-modal');
+  if (setupModal) setupModal.classList.remove('active');
   // 已完成首次设置则跳过
   if (localStorage.getItem('setupCompleted') === 'true') return;
   // 兼容旧版本：从错误的 'profile' key 迁移数据
