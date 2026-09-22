@@ -289,6 +289,9 @@ textarea{resize:vertical;min-height:70px}
             </tr></thead>
             <tbody id="wh-table-body"></tbody>
           </table>
+          <div id="wh-load-more" style="text-align:center;padding:12px;display:none">
+            <button class="btn btn-secondary" onclick="loadMoreWorkHours()">加载更多</button>
+          </div>
         </div>
       </div>
     </div>
@@ -334,6 +337,9 @@ textarea{resize:vertical;min-height:70px}
             </tr></thead>
             <tbody id="ex-table-body"></tbody>
           </table>
+          <div id="ex-load-more" style="text-align:center;padding:12px;display:none">
+            <button class="btn btn-secondary" onclick="loadMoreExpenses()">加载更多</button>
+          </div>
         </div>
       </div>
     </div>
@@ -585,7 +591,7 @@ textarea{resize:vertical;min-height:70px}
 
     <!-- 版本号 -->
     <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
-      铁路工时管家 v<span id="app-version">5.8.4</span>
+      铁路工时管家 v<span id="app-version">5.9.0</span>
     </div>
   </section>
 
@@ -863,7 +869,7 @@ textarea{resize:vertical;min-height:70px}
 </div>
 
 <script>
-var APP_VERSION = '5.8.4';
+var APP_VERSION = '5.9.0';
 
 (function webpackUniversalModuleDefinition(root, factory) {
 	if(typeof exports === 'object' && typeof module === 'object')
@@ -11639,27 +11645,45 @@ function renderTrendChart() {
 // ---------- 工时记录页 ----------
 var whFilter = { dateFrom: '', dateTo: '', role: 'all', keyword: '' };
 
-function renderWorkHours() {
-  var list = getWorkHours().sort(function(a,b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
+// ---------- 列表分页 ----------
+var WH_PAGE_SIZE = 50;
+var whPage = 1;
+var filteredWorkHours = [];
 
-  // 筛选
-  if (whFilter.dateFrom) list = list.filter(function(w) { return w.date >= whFilter.dateFrom; });
-  if (whFilter.dateTo) list = list.filter(function(w) { return w.date <= whFilter.dateTo; });
-  if (whFilter.role !== 'all') list = list.filter(function(w) { return w.role === whFilter.role; });
-  if (whFilter.keyword) {
-    var kw = whFilter.keyword.toLowerCase();
-    list = list.filter(function(w) {
-      return (w.trainNumber || '').toLowerCase().indexOf(kw) >= 0 ||
-             (w.remark || '').toLowerCase().indexOf(kw) >= 0 ||
-             (w.section || '').toLowerCase().indexOf(kw) >= 0;
-    });
+var EX_PAGE_SIZE = 50;
+var exPage = 1;
+var filteredExpenses = [];
+
+function loadMoreWorkHours() {
+  whPage++;
+  var start = (whPage - 1) * WH_PAGE_SIZE;
+  var end = whPage * WH_PAGE_SIZE;
+  var pageData = filteredWorkHours.slice(0, end);
+  appendWorkHourRows(pageData);
+  updateLoadMoreBtn('wh', filteredWorkHours.length, end);
+}
+
+function loadMoreExpenses() {
+  exPage++;
+  var start = (exPage - 1) * EX_PAGE_SIZE;
+  var end = exPage * EX_PAGE_SIZE;
+  var pageData = filteredExpenses.slice(0, end);
+  appendExpenseRows(pageData);
+  updateLoadMoreBtn('ex', filteredExpenses.length, end);
+}
+
+function updateLoadMoreBtn(type, total, loaded) {
+  var btn = document.getElementById(type + '-load-more');
+  if (!btn) return;
+  if (loaded >= total) {
+    btn.style.display = 'none';
+  } else {
+    btn.style.display = 'block';
   }
+}
 
+function appendWorkHourRows(list) {
   var tbody = document.getElementById('wh-table-body');
-  if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state"><div class="icon">📋</div><div class="text">暂无工时记录，点击「添加记录」开始录入</div></td></tr>';
-    return;
-  }
   tbody.innerHTML = list.map(function(w) {
     return '<tr>' +
       '<td>' + w.date + '</td>' +
@@ -11674,6 +11698,51 @@ function renderWorkHours() {
         '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteWorkHour(\'' + w.id + '\')">删除</button>' +
       '</td></tr>';
   }).join('');
+}
+
+function appendExpenseRows(list) {
+  var tbody = document.getElementById('ex-table-body');
+  tbody.innerHTML = list.map(function(e) {
+    return '<tr>' +
+      '<td>' + e.date + '</td>' +
+      '<td>' + (e.trainNumber || '-') + '</td>' +
+      '<td>' + (e.type || '-') + '</td>' +
+      '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + roleLabel(e.role) + '</span></td>' +
+      '<td class="mono text-right">¥' + e.amount.toFixed(2) + '</td>' +
+      '<td>' + (e.remark || '-') + '</td>' +
+      '<td class="text-right">' +
+        '<button class="btn btn-sm btn-ghost" onclick="editExpense(\'' + e.id + '\')">编辑</button>' +
+        '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteExpense(\'' + e.id + '\')">删除</button>' +
+      '</td></tr>';
+  }).join('');
+}
+
+function renderWorkHours() {
+  whPage = 1;
+  var list = getWorkHours().sort(function(a,b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
+
+  if (whFilter.dateFrom) list = list.filter(function(w) { return w.date >= whFilter.dateFrom; });
+  if (whFilter.dateTo) list = list.filter(function(w) { return w.date <= whFilter.dateTo; });
+  if (whFilter.role !== 'all') list = list.filter(function(w) { return w.role === whFilter.role; });
+  if (whFilter.keyword) {
+    var kw = whFilter.keyword.toLowerCase();
+    list = list.filter(function(w) {
+      return (w.trainNumber || '').toLowerCase().indexOf(kw) >= 0 ||
+             (w.remark || '').toLowerCase().indexOf(kw) >= 0 ||
+             (w.section || '').toLowerCase().indexOf(kw) >= 0;
+    });
+  }
+
+  filteredWorkHours = list;
+  var tbody = document.getElementById('wh-table-body');
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-state"><div class="icon">📋</div><div class="text">暂无工时记录，点击「添加记录」开始录入</div></td></tr>';
+    updateLoadMoreBtn('wh', 0, 0);
+    return;
+  }
+  var firstPage = list.slice(0, WH_PAGE_SIZE);
+  appendWorkHourRows(firstPage);
+  updateLoadMoreBtn('wh', list.length, firstPage.length);
 }
 
 function openWorkHourForm(editId) {
@@ -11776,6 +11845,7 @@ function deleteWorkHour(id) {
 var exFilter = { dateFrom: '', dateTo: '', type: 'all', keyword: '' };
 
 function renderExpenses() {
+  exPage = 1;
   var list = getExpenses().sort(function(a,b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
 
   if (exFilter.dateFrom) list = list.filter(function(e) { return e.date >= exFilter.dateFrom; });
@@ -11789,27 +11859,16 @@ function renderExpenses() {
     });
   }
 
-  var total = list.reduce(function(s, e) { return s + e.amount; }, 0);
-  document.getElementById('ex-total').textContent = '¥' + total.toFixed(2);
-
+  filteredExpenses = list;
   var tbody = document.getElementById('ex-table-body');
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-state"><div class="icon">💰</div><div class="text">暂无费用记录</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-state"><div class="icon">💳</div><div class="text">暂无费用记录</div></td></tr>';
+    updateLoadMoreBtn('ex', 0, 0);
     return;
   }
-  tbody.innerHTML = list.map(function(e) {
-    return '<tr>' +
-      '<td>' + e.date + '</td>' +
-      '<td>' + e.trainNumber + '</td>' +
-      '<td>' + e.type + '</td>' +
-      '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + roleLabel(e.role) + '</span></td>' +
-      '<td class="mono">¥' + e.amount.toFixed(2) + '</td>' +
-      '<td>' + (e.remark || '-') + '</td>' +
-      '<td class="text-right">' +
-        '<button class="btn btn-sm btn-ghost" onclick="editExpense(\'' + e.id + '\')">编辑</button>' +
-        '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteExpense(\'' + e.id + '\')">删除</button>' +
-      '</td></tr>';
-  }).join('');
+  var firstPage = list.slice(0, EX_PAGE_SIZE);
+  appendExpenseRows(firstPage);
+  updateLoadMoreBtn('ex', list.length, firstPage.length);
 }
 
 function updateExpenseTrainOptions() {
