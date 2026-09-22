@@ -265,6 +265,12 @@ textarea{resize:vertical;min-height:70px}
         <button class="btn btn-primary" onclick="openWorkHourForm()">+ 添加记录</button>
       </div>
       <div class="card-body">
+        <!-- 月份切换器 -->
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f0f9ff;border-radius:8px;margin-bottom:12px">
+          <button class="btn btn-sm btn-secondary" onclick="changeWhMonth(-1)">‹ 上月</button>
+          <div style="font-weight:600;font-size:16px" id="wh-month-label">2026年9月</div>
+          <button class="btn btn-sm btn-secondary" onclick="changeWhMonth(1)">下月 ›</button>
+        </div>
         <div class="filter-row">
           <label>起始日期<br><input type="date" onchange="whFilter.dateFrom=this.value;renderWorkHours()"></label>
           <label>结束日期<br><input type="date" onchange="whFilter.dateTo=this.value;renderWorkHours()"></label>
@@ -312,6 +318,12 @@ textarea{resize:vertical;min-height:70px}
 
     <div class="card">
       <div class="card-body">
+        <!-- 月份切换器 -->
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f0fdf4;border-radius:8px;margin-bottom:12px">
+          <button class="btn btn-sm btn-secondary" onclick="changeExMonth(-1)">‹ 上月</button>
+          <div style="font-weight:600;font-size:16px" id="ex-month-label">2026年9月</div>
+          <button class="btn btn-sm btn-secondary" onclick="changeExMonth(1)">下月 ›</button>
+        </div>
         <div class="filter-row">
           <label>起始日期<br><input type="date" onchange="exFilter.dateFrom=this.value;renderExpenses()"></label>
           <label>结束日期<br><input type="date" onchange="exFilter.dateTo=this.value;renderExpenses()"></label>
@@ -343,6 +355,20 @@ textarea{resize:vertical;min-height:70px}
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- 月度汇总 -->
+  <section id="page-monthly" class="page">
+    <h1>月度汇总</h1>
+    <p class="subtitle">按月统计工时和费用明细</p>
+    <div id="monthly-list"></div>
+  </section>
+
+  <!-- 年度统计 -->
+  <section id="page-yearly" class="page">
+    <h1>年度统计</h1>
+    <p class="subtitle">按年度汇总全年数据</p>
+    <div id="yearly-list"></div>
   </section>
 
   <!-- 超劳统计 -->
@@ -610,6 +636,10 @@ textarea{resize:vertical;min-height:70px}
   <div class="bottom-nav-item" data-page="crew-expense" onclick="navigate('crew-expense')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
     费用
+  </div>
+    <div class="bottom-nav-item" data-page="monthly" onclick="navigate('monthly')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    月度
   </div>
   <div class="bottom-nav-item" data-page="settings" onclick="navigate('settings')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -11323,6 +11353,8 @@ function navigate(hash) {
 function handleRoute() {
   var hash = window.location.hash.slice(1) || 'dashboard';
   currentPage = hash;
+  if (hash === 'monthly') renderMonthlyList();
+  if (hash === 'yearly') renderYearlyList();
   document.querySelectorAll('.page').forEach(function(p) { p.classList.remove('active'); });
   var page = document.getElementById('page-' + hash);
   if (page) page.classList.add('active');
@@ -11644,6 +11676,147 @@ function renderTrendChart() {
 
 // ---------- 工时记录页 ----------
 var whFilter = { dateFrom: '', dateTo: '', role: 'all', keyword: '' };
+
+// ---------- 月份切换功能 ----------
+var whCurrentYear = new Date().getFullYear();
+var whCurrentMonth = new Date().getMonth() + 1;
+var exCurrentYear = new Date().getFullYear();
+var exCurrentMonth = new Date().getMonth() + 1;
+
+function updateWhMonthLabel() {
+  var label = document.getElementById('wh-month-label');
+  if (label) label.textContent = whCurrentYear + '年' + whCurrentMonth + '月';
+}
+
+function updateExMonthLabel() {
+  var label = document.getElementById('ex-month-label');
+  if (label) label.textContent = exCurrentYear + '年' + exCurrentMonth + '月';
+}
+
+function changeWhMonth(delta) {
+  whCurrentMonth += delta;
+  if (whCurrentMonth < 1) { whCurrentMonth = 12; whCurrentYear--; }
+  if (whCurrentMonth > 12) { whCurrentMonth = 1; whCurrentYear++; }
+  updateWhMonthLabel();
+  var year = whCurrentYear;
+  var month = String(whCurrentMonth).padStart(2, '0');
+  var daysInMonth = new Date(year, whCurrentMonth, 0).getDate();
+  whFilter.dateFrom = year + '-' + month + '-01';
+  whFilter.dateTo = year + '-' + month + '-' + String(daysInMonth).padStart(2, '0');
+  var dateInputs = document.querySelectorAll('#page-work-hours input[type="date"]');
+  if (dateInputs[0]) dateInputs[0].value = whFilter.dateFrom;
+  if (dateInputs[1]) dateInputs[1].value = whFilter.dateTo;
+  renderWorkHours();
+}
+
+function changeExMonth(delta) {
+  exCurrentMonth += delta;
+  if (exCurrentMonth < 1) { exCurrentMonth = 12; exCurrentYear--; }
+  if (exCurrentMonth > 12) { exCurrentMonth = 1; exCurrentYear++; }
+  updateExMonthLabel();
+  var year = exCurrentYear;
+  var month = String(exCurrentMonth).padStart(2, '0');
+  var daysInMonth = new Date(year, exCurrentMonth, 0).getDate();
+  exFilter.dateFrom = year + '-' + month + '-01';
+  exFilter.dateTo = year + '-' + month + '-' + String(daysInMonth).padStart(2, '0');
+  var dateInputs = document.querySelectorAll('#page-crew-expense input[type="date"]');
+  if (dateInputs[0]) dateInputs[0].value = exFilter.dateFrom;
+  if (dateInputs[1]) dateInputs[1].value = exFilter.dateTo;
+  renderExpenses();
+}
+
+// ---------- 月度汇总 ----------
+function renderMonthlyList() {
+  var container = document.getElementById('monthly-list');
+  if (!container) return;
+  var workHours = getWorkHours();
+  var expenses = getExpenses();
+  var monthMap = {};
+  workHours.forEach(function(w) {
+    var ym = w.date.substring(0, 7);
+    if (!monthMap[ym]) monthMap[ym] = { hours: 0, count: 0, expenses: 0 };
+    monthMap[ym].hours += w.duration;
+    monthMap[ym].count++;
+  });
+  expenses.forEach(function(e) {
+    var ym = e.date.substring(0, 7);
+    if (!monthMap[ym]) monthMap[ym] = { hours: 0, count: 0, expenses: 0 };
+    monthMap[ym].expenses += e.amount;
+  });
+  var months = Object.keys(monthMap).sort().reverse();
+  if (months.length === 0) {
+    container.innerHTML = '<div class="card"><div class="card-body" style="text-align:center;padding:40px;color:#64748b"><div style="font-size:48px;margin-bottom:12px">📊</div>暂无数据，先添加工时记录吧</div></div>';
+    return;
+  }
+  container.innerHTML = months.map(function(ym) {
+    var data = monthMap[ym];
+    var parts = ym.split('-');
+    var hours = Math.floor(data.hours / 60);
+    var minutes = data.hours % 60;
+    var hourStr = hours + '小时' + (minutes > 0 ? minutes + '分' : '');
+    return '<div class="card" style="margin-bottom:12px">' +
+      '<div class="card-body" style="padding:14px 16px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
+          '<div style="font-weight:600;font-size:16px">' + parts[0] + '年' + parseInt(parts[1]) + '月</div>' +
+          '<div style="font-size:12px;color:#64748b">' + data.count + ' 趟</div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px">' +
+          '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">总工时</div>' +
+          '<div style="font-weight:600;color:#1e3a8a">' + hourStr + '</div></div>' +
+          '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">总费用</div>' +
+          '<div style="font-weight:600;color:#059669">¥' + data.expenses.toFixed(2) + '</div></div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+// ---------- 年度统计 ----------
+function renderYearlyList() {
+  var container = document.getElementById('yearly-list');
+  if (!container) return;
+  var workHours = getWorkHours();
+  var expenses = getExpenses();
+  var yearMap = {};
+  workHours.forEach(function(w) {
+    var y = w.date.substring(0, 4);
+    if (!yearMap[y]) yearMap[y] = { hours: 0, count: 0, expenses: 0 };
+    yearMap[y].hours += w.duration;
+    yearMap[y].count++;
+  });
+  expenses.forEach(function(e) {
+    var y = e.date.substring(0, 4);
+    if (!yearMap[y]) yearMap[y] = { hours: 0, count: 0, expenses: 0 };
+    yearMap[y].expenses += e.amount;
+  });
+  var years = Object.keys(yearMap).sort().reverse();
+  if (years.length === 0) {
+    container.innerHTML = '<div class="card"><div class="card-body" style="text-align:center;padding:40px;color:#64748b"><div style="font-size:48px;margin-bottom:12px">📅</div>暂无数据</div></div>';
+    return;
+  }
+  container.innerHTML = years.map(function(y) {
+    var data = yearMap[y];
+    var hours = Math.floor(data.hours / 60);
+    var minutes = data.hours % 60;
+    var hourStr = hours + '小时' + (minutes > 0 ? minutes + '分' : '');
+    var avgHours = data.count > 0 ? Math.floor(data.hours / data.count) : 0;
+    return '<div class="card" style="margin-bottom:12px">' +
+      '<div class="card-body" style="padding:16px">' +
+        '<div style="font-weight:700;font-size:18px;margin-bottom:12px;color:#1e3a8a">' + y + '年</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
+          '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">总工时</div>' +
+          '<div style="font-weight:600;font-size:16px">' + hourStr + '</div></div>' +
+          '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">总费用</div>' +
+          '<div style="font-weight:600;font-size:16px;color:#059669">¥' + data.expenses.toFixed(2) + '</div></div>' +
+          '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">出勤趟数</div>' +
+          '<div style="font-weight:600">' + data.count + ' 趟</div></div>' +
+          '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">平均工时/趟</div>' +
+          '<div style="font-weight:600">' + Math.floor(avgHours/60) + '小时' + (avgHours%60) + '分</div></div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
 
 // ---------- 列表分页 ----------
 var WH_PAGE_SIZE = 50;
@@ -12260,6 +12433,9 @@ document.addEventListener('click', function(e) {
 
 document.addEventListener('DOMContentLoaded', function() {
   initData();
+updateWhMonthLabel();
+updateExMonthLabel();
+
   checkFirstSetup();
   handleRoute();
   window.addEventListener('resize', function() {
