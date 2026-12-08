@@ -800,6 +800,9 @@ textarea{resize:vertical;min-height:70px}
             <input type="text" name="wh_location" placeholder="自动定位填入，可手动修改" style="flex:1">
             <button type="button" class="btn btn-sm" onclick="refreshLocation(true)">定位</button>
           </div>
+          <select name="wh_location_pick" onchange="pickStation(this.value)" style="margin-top:6px">
+            <option value="">或手动选择站点</option>
+          </select>
         </div>
         <div class="form-group">
           <label>备注</label>
@@ -11154,6 +11157,25 @@ function prefillLocationToForm() {
   if (c && c.label) form.wh_location.value = c.label;
 }
 
+function initStationPick() {
+  var sel = document.querySelector('[name=wh_location_pick]');
+  if (!sel || sel.options.length > 1) return;
+  for (var i = 0; i < LOC_STATIONS.length; i++) {
+    var opt = document.createElement('option');
+    opt.value = LOC_STATIONS[i].name + '站';
+    opt.textContent = LOC_STATIONS[i].name + '站';
+    sel.appendChild(opt);
+  }
+}
+
+function pickStation(v) {
+  var sel = document.querySelector('[name=wh_location_pick]');
+  if (sel) sel.value = '';
+  if (!v) return;
+  var form = document.getElementById('wh-form');
+  if (form && form.wh_location) form.wh_location.value = v;
+}
+
 function refreshLocation(force) {
   var el = document.getElementById('loc-current');
   if (!navigator.geolocation) {
@@ -12558,6 +12580,7 @@ document.addEventListener('click', function(e) {
 
 document.addEventListener('DOMContentLoaded', function() {
   initData();
+  initStationPick();
   refreshLocation(false);
 updateWhMonthLabel();
 updateExMonthLabel();
