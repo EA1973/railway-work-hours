@@ -34,3 +34,9 @@ fix_*.js
 dbg*.js
 microtest.js
 test_v*_static.js
+/patch*.js
+/insert_*.js
+/list_*.js
+/test_*.js
+/generate_icons.ps1
+/probe*.js
