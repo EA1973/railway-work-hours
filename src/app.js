@@ -92,21 +92,32 @@ function openPunchDetails(kind) {
   } : { trainNumber: '', locomotive: '', section: '' };
   var form = document.getElementById('punch-detail-form');
   if (form && form.reset) form.reset();
+  var sectionGroup = document.getElementById('punch-section-group');
+  var locationHint = document.getElementById('punch-location-hint');
   document.getElementById('punch-detail-title').textContent = isOut ? '填写退勤信息' : '填写出勤信息';
   document.getElementById('punch-detail-desc').textContent = isOut
     ? '已带出出勤时的车次、机车；值乘区段按起终点 GPS 自动判断，可手动修改。确认后自动结算并关联到本次工时记录'
-    : '车次、机车、值乘区段将自动关联到本次工时记录；出勤弹窗每次打开均为空白';
+    : '车次、机车将自动关联到本次工时记录';
   document.getElementById('punch-detail-submit').textContent = isOut ? '确认退勤并记工时' : '确认出勤';
   document.getElementById('punch-train-number').value = details.trainNumber;
   document.getElementById('punch-locomotive').value = details.locomotive;
   fillPunchSectionOptions(details.section);
   var hintEl = document.getElementById('punch-section-hint');
   if (isOut) {
+    if (sectionGroup) sectionGroup.style.display = '';
+    if (locationHint) locationHint.style.display = 'none';
     punchSectionTouched = !!details.section;
     updatePunchSectionSuggestion('');
   } else {
+    if (sectionGroup) sectionGroup.style.display = 'none';
+    if (locationHint) {
+      locationHint.style.display = '';
+      var c0 = getCachedLocation();
+      var locText = c0 && c0.label ? c0.label : '未获取到定位';
+      locationHint.textContent = '出勤地点：' + locText + (c0 && c0.far ? '（距离较远，请确认）' : '');
+    }
     punchSectionTouched = false;
-    if (hintEl) hintEl.textContent = '出勤时记录起点定位，退勤时按起终点 GPS 自动判断值乘区段，也可现在手动选择';
+    if (hintEl) hintEl.textContent = '';
   }
   openModal('punch-detail-modal');
   setTimeout(function() { document.getElementById('punch-train-number').focus(); }, 50);
@@ -153,16 +164,17 @@ function punchOut() {
 function confirmPunchDetails(e) {
   e.preventDefault();
   if (!pendingPunch) { closeModal('punch-detail-modal'); return; }
+  var isOutConfirm = pendingPunch.type === 'out';
   var details = {
     trainNumber: document.getElementById('punch-train-number').value.trim(),
     locomotive: document.getElementById('punch-locomotive').value.trim(),
-    section: document.getElementById('punch-section').value
+    section: isOutConfirm ? document.getElementById('punch-section').value : ''
   };
   if (!details.trainNumber || !details.locomotive) {
     showToast('请填写出勤车次和机车', 'error');
     return;
   }
-  if (pendingPunch.type === 'out' && !details.section) {
+  if (isOutConfirm && !details.section) {
     showToast('请选择值乘区段', 'error');
     return;
   }
@@ -214,6 +226,7 @@ function completePunchOut(pending, details) {
     offDutyTime: off.time,
     duration: pending.duration,
     role: punchRole,
+    trainType: profile.defaultTrainType || undefined,
     trainNumber: details.trainNumber,
     locomotive: details.locomotive,
     section: details.section || undefined,
@@ -1265,10 +1278,6 @@ function buildAutoExpenseRecord(w, existing) {
     amount = getSectionRate(w.section);
   }
   if (!(amount > 0)) return null;
-  var parts = ['工时自动关联'];
-  if (w.locomotive) parts.push('机车 ' + w.locomotive);
-  if (w.duration) parts.push('工时 ' + formatDuration(w.duration));
-  parts.push('区段 ' + w.section);
   return {
     id: existing ? existing.id : genId('ce'),
     createdAt: existing && existing.createdAt ? existing.createdAt : Date.now(),
@@ -1284,7 +1293,7 @@ function buildAutoExpenseRecord(w, existing) {
     role: w.role,
     type: AUTO_EXPENSE_TYPE,
     amount: amount,
-    remark: parts.join(' · ')
+    remark: '自动生成'
   };
 }
 
