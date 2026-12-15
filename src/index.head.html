@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>铁路工时管家 · 离线版</title>
+<style>
+/*__APP_CSS__*/
+</style>
+</head>
+<body>
+
+<!-- 顶部标题栏 -->
+<div class="top-bar">铁路工时管家</div>
+
+<!-- 主内容 -->
+<main class="main">
+
+  <!-- 数据概览 -->
+  <section id="page-dashboard" class="page active">
+    <h1>数据概览</h1>
+    <p class="subtitle">一眼掌握整体工作情况</p>
+
+    <div style="display:flex;gap:10px;margin-bottom:16px">
+      <button class="btn btn-primary" style="flex:1;padding:10px" onclick="openWorkHourForm()">+ 快速记工时</button>
+      <button class="btn btn-secondary" style="flex:1;padding:10px" onclick="openExpenseForm()">+ 快速记费用</button>
+    </div>
+
+    <!-- 出勤 / 退勤打卡 -->
+    <div class="card" style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div style="font-size:14px;font-weight:600;color:#1a2744;display:flex;align-items:center;gap:6px">
+          <span style="display:inline-flex;width:20px;height:20px;border-radius:50%;background:#dcfce7;color:#16a34a;align-items:center;justify-content:center;font-size:11px">🕒</span>
+          出勤打卡
+        </div>
+        <div id="punch-station" style="font-size:11px;color:#64748b">定位中…</div>
+      </div>
+      <div style="display:flex;gap:10px;margin-bottom:10px">
+        <button class="btn btn-primary" style="flex:1;padding:12px" id="punch-in-btn" onclick="punchIn()">出勤</button>
+        <button class="btn btn-secondary" style="flex:1;padding:12px;opacity:.5" id="punch-out-btn" onclick="punchOut()">退勤</button>
+      </div>
+      <select id="punch-role" style="width:100%;margin-bottom:10px;font-size:13px">
+        <option value="">担当角色：跟随个人设置</option>
+        <option value="driver">担当角色：司机</option>
+        <option value="assistant">担当角色：副司机</option>
+      </select>
+      <div id="punch-status" style="font-size:12px;color:#64748b;line-height:1.7">未出勤，点击「出勤」记录开始时间</div>
+    </div>
+
+    <div class="tabs" style="width:fit-content">
+      <div class="tab dim-tab active" data-dim="month" onclick="switchDimension('month')">月</div>
+      <div class="tab dim-tab" data-dim="day" onclick="switchDimension('day')">日</div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-label">总工时</div>
+        <div class="kpi-value accent mono" id="kpi-total">0h</div>
+        <div class="kpi-sub">出勤总时长</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">乘务费用</div>
+        <div class="kpi-value success mono" id="kpi-expense">¥0</div>
+        <div class="kpi-sub">累计费用金额</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">司机超劳</div>
+        <div class="kpi-value danger mono" id="kpi-driver">0h</div>
+        <div class="kpi-sub">超劳累计时长</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">副司机超劳</div>
+        <div class="kpi-value warn mono" id="kpi-assistant">0h</div>
+        <div class="kpi-sub">超劳累计时长</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+        <div>
+          <div class="section-title" style="margin-bottom:4px"><span style="display:inline-flex;width:20px;height:20px;border-radius:4px;background:#fef3c7;color:#d97706;align-items:center;justify-content:center;font-size:11px">💰</span>
+            预估发薪日
+          </div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px" id="payday-date-text">每月18号发薪（遇周末调整）</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:20px;font-weight:700;color:#d97706;font-variant-numeric:tabular-nums"><span id="payday-countdown">--</span> 天</div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px">距离发薪</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+        <div>
+          <div style="font-size:14px;font-weight:600;color:#1a2744;display:flex;align-items:center;gap:6px">
+            <span style="display:inline-flex;width:20px;height:20px;border-radius:50%;background:#e0e7ff;color:#4f46e5;align-items:center;justify-content:center;font-size:11px">⏱</span>
+            本月工时进度
+          </div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px">月度标准工时 <span id="month-standard-hours">166</span> 小时</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:20px;font-weight:700;color:#1a2744;font-variant-numeric:tabular-nums"><span id="month-done-hours">0.0</span> 小时</div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px" id="month-remain-text">还差 166.0 小时够</div>
+        </div>
+      </div>
+      <div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden">
+        <div id="month-progress-bar" style="height:100%;background:linear-gradient(90deg,#6366f1,#8b5cf6);border-radius:4px;width:0%;transition:width .3s"></div>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;margin-top:6px" id="month-progress-desc">距离月度目标还需 166.0 小时</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">工时趋势</div>
+          <div class="card-desc">最近 7 天</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="trend-chart"></canvas></div>
+        <div class="chart-legend">
+          <span><span class="legend-dot" style="background:#1e3a8a"></span>司机</span>
+          <span><span class="legend-dot" style="background:#0891b2"></span>副司机</span>
+          <span><span class="legend-dot" style="background:#dc2626"></span>标准工时</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="two-col" style="grid-template-columns:1fr">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">最近工时记录</div>
+          <button class="btn btn-sm" onclick="navigate('work-hours')">查看全部</button>
+        </div>
+        <div class="card-body" style="padding:0">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>日期</th><th>角色</th><th>车次</th><th>出勤-退勤</th><th>工时</th>
+              </tr></thead>
+              <tbody id="recent-wh"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">最近费用记录</div>
+          <button class="btn btn-sm" onclick="navigate('crew-expense')">查看全部</button>
+        </div>
+        <div class="card-body" style="padding:0">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>日期</th><th>车次</th><th>类型</th><th>角色</th><th style="text-align:right">金额</th>
+              </tr></thead>
+              <tbody id="recent-ex"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 工时记录 -->
+  <section id="page-work-hours" class="page">
+    <h1>工时记录</h1>
+    <p class="subtitle">快速录入出勤退勤时间，管理历史工时记录</p>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">快速筛选</div>
+        <button class="btn btn-primary" onclick="openWorkHourForm()">+ 添加记录</button>
+      </div>
+      <div class="card-body">
+        <!-- 月份切换器 -->
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f0f9ff;border-radius:8px;margin-bottom:12px">
+          <button class="btn btn-sm btn-secondary" onclick="changeWhMonth(-1)">‹ 上月</button>
+          <div style="font-weight:600;font-size:16px" id="wh-month-label">2026年9月</div>
+          <button class="btn btn-sm btn-secondary" onclick="changeWhMonth(1)">下月 ›</button>
+        </div>
+        <div class="filter-row">
+          <label>起始日期<br><input type="date" onchange="whFilter.dateFrom=this.value;renderWorkHours()"></label>
+          <label>结束日期<br><input type="date" onchange="whFilter.dateTo=this.value;renderWorkHours()"></label>
+          <label>角色<br>
+            <select onchange="whFilter.role=this.value;renderWorkHours()">
+              <option value="all">全部</option>
+              <option value="driver">司机</option>
+              <option value="assistant">副司机</option>
+            </select>
+          </label>
+          <label>搜索<br><input type="text" placeholder="车次/区段/备注" oninput="whFilter.keyword=this.value;renderWorkHours()"></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body" style="padding:0">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>日期</th><th>角色</th><th>客货</th><th>车次</th><th>值乘区段</th><th>出勤-退勤</th><th>工时</th><th style="text-align:right">操作</th>
+            </tr></thead>
+            <tbody id="wh-table-body"></tbody>
+          </table>
+          <div id="wh-load-more" style="text-align:center;padding:12px;display:none">
+            <button class="btn btn-secondary" onclick="loadMoreWorkHours()">加载更多</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 乘务费用 -->
+  <section id="page-crew-expense" class="page">
+    <h1>乘务费</h1>
+    <p class="subtitle">记录和管理每趟乘务的费用信息</p>
+
+    <div class="summary-bar">
+      <div>
+        <div style="font-size:12px;color:#0369a1;margin-bottom:2px">当前筛选总金额</div>
+        <div class="amount mono" id="ex-total">¥0.00</div>
+      </div>
+      <button class="btn btn-primary" onclick="openExpenseForm()">+ 添加费用</button>
+    </div>
+
+    <div class="card">
+      <div class="card-body">
+        <!-- 月份切换器 -->
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f0fdf4;border-radius:8px;margin-bottom:12px">
+          <button class="btn btn-sm btn-secondary" onclick="changeExMonth(-1)">‹ 上月</button>
+          <div style="font-weight:600;font-size:16px" id="ex-month-label">2026年9月</div>
+          <button class="btn btn-sm btn-secondary" onclick="changeExMonth(1)">下月 ›</button>
+        </div>
+        <div class="filter-row">
+          <label>起始日期<br><input type="date" onchange="exFilter.dateFrom=this.value;renderExpenses()"></label>
+          <label>结束日期<br><input type="date" onchange="exFilter.dateTo=this.value;renderExpenses()"></label>
+          <label>费用类型<br>
+            <select onchange="exFilter.type=this.value;renderExpenses()">
+              <option value="all">全部</option>
+              <option value="出乘费">出乘费</option>
+              <option value="加班费">加班费</option>
+              <option value="其他">其他</option>
+            </select>
+          </label>
+          <label>搜索<br><input type="text" placeholder="车次/备注" oninput="exFilter.keyword=this.value;renderExpenses()"></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body" style="padding:0">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>日期</th><th>车次</th><th>类型</th><th>角色</th><th>金额</th><th>备注</th><th style="text-align:right">操作</th>
+            </tr></thead>
+            <tbody id="ex-table-body"></tbody>
+          </table>
+          <div id="ex-load-more" style="text-align:center;padding:12px;display:none">
+            <button class="btn btn-secondary" onclick="loadMoreExpenses()">加载更多</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 月度汇总 -->
+  <section id="page-monthly" class="page">
+    <h1>月度汇总</h1>
+    <p class="subtitle">按月统计工时和费用明细</p>
+    <div id="monthly-list"></div>
+  </section>
+
+  <!-- 年度统计 -->
+  <section id="page-yearly" class="page">
+    <h1>年度统计</h1>
+    <p class="subtitle">按年度汇总全年数据</p>
+    <div id="yearly-list"></div>
+  </section>
+
+  <!-- 超劳统计 -->
+  <section id="page-overtime" class="page">
+    <h1>超劳统计</h1>
+    <p class="subtitle">司机与副司机超劳工时独立统计</p>
+
+    <div class="tabs" style="width:fit-content">
+      <div class="tab ot-dim-tab" data-dim="day" onclick="switchOvertimeDim('day')">日</div>
+      <div class="tab ot-dim-tab" data-dim="week" onclick="switchOvertimeDim('week')">周</div>
+      <div class="tab ot-dim-tab active" data-dim="month" onclick="switchOvertimeDim('month')">月</div>
+    </div>
+
+    <div class="two-col">
+      <div class="card overtime-panel">
+        <div class="card-header">
+          <div>
+            <div class="card-title">司机超劳</div>
+            <div class="card-desc">独立统计，数据互不干扰</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="kpi-row" style="grid-template-columns:repeat(2,1fr)">
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">总工时</div>
+              <div class="kpi-value accent mono" id="ot-driver-total">0h</div>
+            </div>
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">超劳时长</div>
+              <div class="kpi-value danger mono" id="ot-driver-ot">0h</div>
+            </div>
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">超劳天数</div>
+              <div class="kpi-value mono" id="ot-driver-days">0 天</div>
+            </div>
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">超劳工资</div>
+              <div class="kpi-value success mono" id="ot-driver-pay">¥0</div>
+            </div>
+          </div>
+          <div style="margin-top:12px">
+            <div class="section-title">超劳明细</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>日期</th><th>车次</th><th>总工时</th><th>超劳</th><th>工资</th></tr></thead>
+                <tbody id="ot-driver-list"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card overtime-panel assistant">
+        <div class="card-header">
+          <div>
+            <div class="card-title">副司机超劳</div>
+            <div class="card-desc">独立统计，数据互不干扰</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="kpi-row" style="grid-template-columns:repeat(2,1fr)">
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">总工时</div>
+              <div class="kpi-value accent mono" id="ot-asst-total">0h</div>
+            </div>
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">超劳时长</div>
+              <div class="kpi-value danger mono" id="ot-asst-ot">0h</div>
+            </div>
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">超劳天数</div>
+              <div class="kpi-value mono" id="ot-asst-days">0 天</div>
+            </div>
+            <div class="kpi-card" style="border:none;padding:0;background:transparent">
+              <div class="kpi-label">超劳工资</div>
+              <div class="kpi-value success mono" id="ot-asst-pay">¥0</div>
+            </div>
+          </div>
+          <div style="margin-top:12px">
+            <div class="section-title">超劳明细</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>日期</th><th>车次</th><th>总工时</th><th>超劳</th><th>工资</th></tr></thead>
+                <tbody id="ot-asst-list"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section id="page-settings" class="page">
+    <!-- 超劳概览卡片 -->
+    <div class="card" style="border-left:3px solid #1e3a8a;margin-bottom:16px">
+      <div class="card-header" style="padding-bottom:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;width:100%">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:18px">⏱️</span>
+            <div>
+              <div class="card-title">本月超劳概览</div>
+              <div class="card-desc" id="settings-ovt-desc">阈值加载中...</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="navigate('overtime')" style="color:#1e3a8a;border-color:#bfdbfe;background:#eff6ff">详细 →</button>
+        </div>
+      </div>
+      <div class="card-body" style="padding-top:8px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div id="ovt-driver-card" style="border:1px solid #bfdbfe;border-radius:6px;padding:10px;background:#eff6ff">
+            <div style="font-size:11px;color:#475569;margin-bottom:4px">司机超劳</div>
+            <div id="ovt-driver-time" style="font-size:18px;font-weight:700;color:#1e40af;font-variant-numeric:tabular-nums">0h</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px" id="ovt-driver-pay">¥0</div>
+          </div>
+          <div id="ovt-assistant-card" style="border:1px solid #a5f3fc;border-radius:6px;padding:10px;background:#ecfeff">
+            <div style="font-size:11px;color:#475569;margin-bottom:4px">副司机超劳</div>
+            <div id="ovt-assistant-time" style="font-size:18px;font-weight:700;color:#0e7490;font-variant-numeric:tabular-nums">0h</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px" id="ovt-assistant-pay">¥0</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-header">
+        <div>
+          <div class="card-title">区段费用统计</div>
+          <div class="card-desc">按值乘区段汇总乘务费用</div>
+        </div>
+      </div>
+      <div class="card-body" style="padding:0">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>值乘区段</th><th>记录数</th><th style="text-align:right">费用合计</th></tr></thead>
+            <tbody id="section-expense-body"><tr><td colspan="3" class="empty-state"><div class="text">加载中...</div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-header">
+        <div>
+          <div class="card-title">区段费用标准</div>
+          <div class="card-desc">配置值乘区段的标准乘务费用，录入时自动带出参考金额</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn btn-sm" onclick="showAddSection()">+ 新增</button>
+          <button type="button" class="btn btn-sm" onclick="saveSectionRates()">保存</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="section-rates-list" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </div>
+
+    <h1>个人设置</h1>
+    <p class="subtitle">填写个人信息，系统会根据偏好自动填充</p>
+
+    <form id="settings-form" onsubmit="saveSettings(event)">
+      <div class="card" style="max-width:560px">
+        <div class="card-header">
+          <div class="card-title">个人信息</div>
+          <div class="card-desc">所有数据仅保存在本地浏览器</div>
+        </div>
+        <div class="card-body">
+          <div class="form-group">
+            <label>姓名</label>
+            <input type="text" name="name" placeholder="请输入姓名">
+          </div>
+          <div class="form-group">
+            <label>工号</label>
+            <input type="text" name="employeeId" placeholder="请输入工号">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>默认客货类型</label>
+              <select name="defaultTrainType">
+                <option value="">不设置</option>
+                <option value="passenger">客车</option>
+                <option value="freight">货车</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>担当职务</label>
+              <select name="defaultRole">
+                <option value="">不设置</option>
+                <option value="driver">司机</option>
+                <option value="assistant">副司机</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>当前定位</label>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span id="loc-current" style="font-size:13px;color:#0f172a">未定位</span>
+                <button type="button" class="btn btn-sm" onclick="refreshLocation(true)">重新定位</button>
+              </div>
+              <div style="font-size:11px;color:#94a3b8;margin-top:4px">出勤地点仅记录 西宁机务段／柯柯乘务公寓／格尔木机务段／格尔木南折返段 四个地点，数据不上传</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="max-width:560px">
+        <div class="card-header">
+          <div class="card-title">超劳设置</div>
+          <div class="card-desc">用于超劳工时与工资金额计算</div>
+        </div>
+        <div class="card-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label>每日标准工时（小时）</label>
+              <input type="number" name="standardHours" min="1" step="0.5">
+            </div>
+            <div class="form-group">
+              <label>月累计工时阈值（小时）</label>
+              <input type="number" name="monthlyThreshold" min="0" step="1">
+            </div>
+            <div class="form-group">
+              <label>司机超劳单价（元/小时）</label>
+              <input type="number" name="driverRate" min="0" step="0.5">
+            </div>
+            <div class="form-group">
+              <label>副司机超劳单价（元/小时）</label>
+              <input type="number" name="assistantRate" min="0" step="0.5">
+            </div>
+          </div>
+        </div>
+        <div class="card-footer">
+          <button type="button" class="btn" onclick="renderSettings()">重置</button>
+          <button type="submit" class="btn btn-primary">保存</button>
+        </div>
+      </div>
+    </form>
+
+    <div class="card" style="max-width:560px">
+      <div class="card-header">
+        <div class="card-title">数据备份</div>
+        <div class="card-desc">导出为 JSON 文件备份，或从备份文件恢复</div>
+      </div>
+      <div class="card-body">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn" onclick="exportAllData()">📥 导出备份</button>
+          <button type="button" class="btn" onclick="importDataClick()">📤 导入备份</button>
+        </div>
+        <div id="backup-hint" style="font-size:12px;color:#94a3b8;margin-top:8px"></div>
+        <p style="font-size:12px;color:#64748b;margin-top:10px;line-height:1.6">
+          • 导出内容：工时记录、乘务费用、出勤打卡、个人设置、超劳阈值与单价<br>
+          • 手机上会直接写入「下载」目录，文件名固定为 railway-backup-latest.json（覆盖上一份）<br>
+          • 导入将覆盖当前所有数据，请谨慎操作
+        </p>
+      </div>
+    </div>
+  </section>
+
+    <!-- 版本号 -->
+    <div style="text-align:center;padding:16px 0 8px;font-size:12px;color:#94a3b8">
+      铁路工时管家 v<span id="app-version">@@VERSION@@</span>
+    </div>
+  </section>
+
+</main>
+
+<!-- 底部导航栏 -->
+<nav class="bottom-nav">
+  <div class="bottom-nav-item active" data-page="dashboard" onclick="navigate('dashboard')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+    首页
+  </div>
+  <div class="bottom-nav-item" data-page="work-hours" onclick="navigate('work-hours')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    工时
+  </div>
+  <div class="bottom-nav-item" data-page="crew-expense" onclick="navigate('crew-expense')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    费用
+  </div>
+    <div class="bottom-nav-item" data-page="monthly" onclick="navigate('monthly')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    月度
+  </div>
+  <div class="bottom-nav-item" data-page="settings" onclick="navigate('settings')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    我的
+  </div>
+</nav>
+
+<!-- 新增区段 Modal -->
+<div class="modal-overlay" id="add-section-modal">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-header">
+      <div class="modal-title">新增区段</div>
+      <button class="modal-close" onclick="closeModal('add-section-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>区段名称 *</label>
+        <input type="text" id="new-section-name" placeholder="如：拉萨-那曲">
+      </div>
+      <div class="form-group">
+        <label>分类 *</label>
+        <select id="new-section-cat">
+          <option value="down">下行</option>
+          <option value="up">上行</option>
+          <option value="short">倒短</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('add-section-modal')">取消</button>
+      <button type="button" class="btn btn-primary" onclick="confirmAddSection()">确认添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 首次设置引导 Modal -->
+<div class="modal-overlay" id="setup-modal" style="z-index:9999">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <div class="modal-title">欢迎使用铁路工时管家</div>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:13px;color:#64748b;margin-bottom:16px;line-height:1.6">请先填写基本信息，系统将根据您的设置自动填充相关字段。所有数据仅保存在本地。</p>
+      <div class="form-group">
+        <label>姓名 *</label>
+        <input type="text" id="setup-name" placeholder="请输入姓名">
+      </div>
+      <div class="form-group">
+        <label>工号 *</label>
+        <input type="text" id="setup-employeeId" placeholder="请输入工号">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>默认客货类型</label>
+          <select id="setup-trainType">
+            <option value="" selected>不设置</option>
+            <option value="passenger">客车</option>
+            <option value="freight">货车</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>担当职务 *</label>
+          <select id="setup-role">
+            <option value="">请选择</option>
+            <option value="driver">司机</option>
+            <option value="assistant">副司机</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" onclick="completeSetup()" style="width:100%">开始使用</button>
+    </div>
+  </div>
+</div>
+
+<!-- 工时录入 Modal -->
+<div class="modal-overlay" id="wh-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="wh-modal-title">添加工时记录</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="openQrScanner()">📷 扫码录入</button>
+        <button class="modal-close" onclick="closeModal('wh-modal')">&times;</button>
+      </div>
+    </div>
+    <form id="wh-form" onsubmit="submitWorkHour(event)">
+      <div class="modal-body">
+        <div class="form-section-title">出勤信息</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>日期 *</label>
+            <input type="date" name="wh_date" required>
+          </div>
+          <div class="form-group">
+            <label>客货类型</label>
+            <select name="wh_trainType" onchange="updateSectionOptions()">
+              <option value="">--</option>
+              <option value="passenger">客车</option>
+              <option value="freight">货车</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>出勤时间 *</label>
+            <input type="time" name="wh_onDuty" required>
+          </div>
+          <div class="form-group">
+            <label>车次</label>
+            <input type="text" name="wh_trainNumber" placeholder="如 11231" oninput="onTrainNumberInput()">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>退勤时间 *</label>
+            <input type="time" name="wh_offDuty" required>
+          </div>
+          <div class="form-group">
+            <label>上/下行 <span style="color:#dc2626;font-size:11px">（倒短请手动选择）</span></label>
+            <select name="wh_direction" onchange="updateSectionOptions()">
+              <option value="">请选择</option>
+              <option value="up">上行</option>
+              <option value="down">下行</option>
+              <option value="short">倒短</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>担当角色 *</label>
+            <select name="wh_role" required>
+              <option value="driver">司机</option>
+              <option value="assistant">副司机</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>值乘区段</label>
+            <select name="wh_section" onchange="updateSectionFeeDisplay()">
+              <option value="">请选择区段</option>
+            </select>
+            <div id="wh-section-fee" style="display:none;font-size:12px;color:#059669;margin-top:4px;font-weight:500"></div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>出勤地点</label>
+          <div style="display:flex;gap:8px">
+            <input type="text" name="wh_location" readonly placeholder="自动定位（机务段/公寓/折返段）" style="flex:1;background:#f8fafc">
+            <button type="button" class="btn btn-sm" onclick="refreshLocation(true)">定位</button>
+          </div>
+          <select name="wh_location_pick" onchange="pickStation(this.value)" style="margin-top:6px">
+            <option value="">手动选择站点（西宁／柯柯／格尔木／格尔木南）</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>备注</label>
+          <textarea name="wh_remark" placeholder="选填"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeModal('wh-modal')">取消</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 费用录入 Modal -->
+<div class="modal-overlay" id="ex-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="ex-modal-title">添加费用记录</div>
+      <button class="modal-close" onclick="closeModal('ex-modal')">&times;</button>
+    </div>
+    <form id="ex-form" onsubmit="submitExpense(event)">
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label>日期 *</label>
+            <input type="date" name="ex_date" required>
+          </div>
+          <div class="form-group">
+            <label>车次 *</label>
+            <select name="ex_trainNumber" required>
+              <option value="">请选择车次</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>费用金额（元）*</label>
+            <input type="number" name="ex_amount" min="0" step="0.5" required>
+          </div>
+          <div class="form-group">
+            <label>费用类型 *</label>
+            <select name="ex_type" required>
+              <option value="出乘费">出乘费</option>
+              <option value="加班费">加班费</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>担当角色 *</label>
+          <select name="ex_role" required>
+            <option value="driver">司机</option>
+            <option value="assistant">副司机</option>
+            <option value="both">共同</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>备注</label>
+          <textarea name="ex_remark" placeholder="选填"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeModal('ex-modal')">取消</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Toast 容器 -->
+<div id="toast-container" class="toast-container"></div>
+
+<!-- 扫码弹窗 -->
+<div class="modal-overlay" id="qr-modal">
+  <div class="modal" style="max-width:460px">
+    <div class="modal-header">
+      <div class="modal-title">扫码录入运统1</div>
+      <button class="modal-close" onclick="closeQrScanner()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="qr-tabs">
+        <button class="qr-tab active" id="qr-tab-upload" onclick="switchQrTab('upload')">上传图片</button>
+        <button class="qr-tab" id="qr-tab-camera" onclick="switchQrTab('camera')">摄像头扫码</button>
+      </div>
+      <div id="qr-upload-pane" class="qr-scan-wrap">
+        <label class="qr-scan-upload" for="qr-file-input" style="display:block">
+          <div style="font-size:32px;margin-bottom:8px">📷</div>
+          <div style="font-size:13px;font-weight:500;color:#1a2744">点击上传二维码图片</div>
+          <div style="font-size:12px;color:#64748b;margin-top:4px">支持从相册选择或拍照</div>
+        </label>
+        <input type="file" id="qr-file-input" accept="image/*" style="position:absolute;opacity:0;width:0;height:0" onchange="handleQrFile(event)">
+        <div id="qr-upload-preview" style="display:none;margin-top:12px">
+          <img id="qr-upload-img" class="qr-scan-preview" alt="预览">
+        </div>
+      </div>
+      <div id="qr-camera-pane" class="qr-scan-wrap" style="display:none">
+        <video id="qr-video" class="qr-scan-preview" playsinline muted style="width:100%;background:#000"></video>
+        <canvas id="qr-canvas" style="display:none"></canvas>
+        <div id="qr-camera-msg" style="font-size:12px;color:#64748b;margin-top:8px">点击下方按钮开启摄像头</div>
+        <button type="button" class="btn btn-secondary" style="margin-top:8px" onclick="startQrCamera()">开启摄像头扫码</button>
+      </div>
+      <div id="qr-result" style="display:none">
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px">识别结果</div>
+        <div id="qr-result-fields"></div>
+        <div class="qr-result" id="qr-result-raw"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeQrScanner()">取消</button>
+      <button class="btn" id="qr-confirm-btn" onclick="confirmQrResult()" disabled>填入表单</button>
+    </div>
+  </div>
+</div>

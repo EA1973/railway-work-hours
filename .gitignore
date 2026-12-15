@@ -1,23 +1,36 @@
-# 构建产物
+# 构建产物（由 build.js 生成，不进版本库）
+dist/
 *.apk
 *.aab
 *.zip
+
+# 依赖
+node_modules/
 
 # 临时文件
 *temp*
 *tmp*
 *.log
+*.bak
 
 # 系统文件
 Thumbs.db
 .DS_Store
 desktop.ini
 
-# 旧版本源码（保留最新版）
-铁路工时管家_离线版_20260814.html
-铁路工时管家_离线版_202608181.57.html
-
 # 截图
 *.png
 *.jpg
 *.jpeg
+
+# 历史单文件副本：v4.0~v6.4.0 已用 git tag 归档，新版本不再提交副本
+铁路工时管家_v*_source.html
+
+# 旧单文件时代的一次性脚本（补丁/检查/调试），已由 build.js + tests/ 取代
+patch_v*.js
+update_build_v*.js
+check_*.js
+fix_*.js
+dbg*.js
+microtest.js
+test_v*_static.js
