@@ -22,10 +22,89 @@ function currentLocLabel() {
   var c = getCachedLocation();
   return c && c.label ? c.label : '';
 }
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+  });
+}
+
+var pendingPunch = null;
+
+function latestPunchDetails() {
+  var list = getWorkHours().slice().sort(function(a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  var last = list.find(function(w) { return w.trainNumber || w.locomotive; }) || {};
+  return { trainNumber: last.trainNumber || '', locomotive: last.locomotive || '' };
+}
+
+function openPunchDetails(kind) {
+  var p = getPunch();
+  var details = kind === 'out' && p && p.onDuty ? {
+    trainNumber: p.onDuty.trainNumber || '', locomotive: p.onDuty.locomotive || ''
+  } : latestPunchDetails();
+  document.getElementById('punch-detail-title').textContent = kind === 'out' ? '填写退勤信息' : '填写出勤信息';
+  document.getElementById('punch-detail-desc').textContent = kind === 'out'
+    ? '已带出出勤时的车次、机车，可修改；确认后自动结算并关联到本次工时记录'
+    : '车次、机车将随本次打卡自动关联到工时记录';
+  document.getElementById('punch-detail-submit').textContent = kind === 'out' ? '确认退勤并记工时' : '确认出勤';
+  document.getElementById('punch-train-number').value = details.trainNumber;
+  document.getElementById('punch-locomotive').value = details.locomotive;
+  openModal('punch-detail-modal');
+  setTimeout(function() { document.getElementById('punch-train-number').focus(); }, 50);
+}
+
+function closePunchDetails() {
+  pendingPunch = null;
+  closeModal('punch-detail-modal');
+}
 
 function punchIn() {
   var p = getPunch();
   if (p && p.onDuty) { showToast('当前已出勤，请先退勤', 'error'); return; }
+  pendingPunch = { type: 'in' };
+  openPunchDetails('in');
+}
+
+function punchOut() {
+  var p = getPunch();
+  if (!p || !p.onDuty) { showToast('还没有出勤打卡', 'error'); return; }
+  var off = { date: nowDateStr(), time: nowHM(), location: currentLocLabel(), ts: Date.now() };
+  // 点击退勤时即冻结时间，避免填写车次、机车耽误结算
+  var startTs = 0;
+  if (p.onDuty.ts) {
+    startTs = p.onDuty.ts;
+  } else {
+    var sdt = new Date((p.onDuty.date || nowDateStr()) + 'T' + (p.onDuty.time || '00:00'));
+    startTs = isNaN(sdt.getTime()) ? 0 : sdt.getTime();
+  }
+  var duration = startTs ? Math.round((off.ts - startTs) / 60000) : calcDuration(p.onDuty.time, off.time);
+  if (duration <= 0) { showToast('退勤时间需晚于出勤时间', 'error'); return; }
+  if (duration > 20 * 60) {
+    showToast('出勤已 ' + Math.round(duration / 60) + ' 小时，疑似漏退勤，请手动补录这条工时', 'error');
+    return;
+  }
+  pendingPunch = { type: 'out', onDuty: p.onDuty, offDuty: off, duration: duration };
+  openPunchDetails('out');
+}
+
+function confirmPunchDetails(e) {
+  e.preventDefault();
+  if (!pendingPunch) { closeModal('punch-detail-modal'); return; }
+  var details = {
+    trainNumber: document.getElementById('punch-train-number').value.trim(),
+    locomotive: document.getElementById('punch-locomotive').value.trim()
+  };
+  if (!details.trainNumber || !details.locomotive) {
+    showToast('请填写出勤车次和机车', 'error');
+    return;
+  }
+  var pending = pendingPunch;
+  pendingPunch = null;
+  closeModal('punch-detail-modal');
+  if (pending.type === 'in') completePunchIn(details);
+  else completePunchOut(pending, details);
+}
+
+function completePunchIn(details) {
   var c = getCachedLocation();
   var loc = '';
   var stale = false;
@@ -37,32 +116,20 @@ function punchIn() {
       loc = c.label + '（上次定位' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）';
     }
   }
-  var rec = { date: nowDateStr(), time: nowHM(), location: loc, ts: Date.now() };
+  var rec = {
+    date: nowDateStr(), time: nowHM(), location: loc, ts: Date.now(),
+    trainNumber: details.trainNumber, locomotive: details.locomotive
+  };
   if (c) { rec.lat = c.lat || null; rec.lng = c.lng || null; }
   setPunch({ onDuty: rec, offDuty: null });
   renderPunchCard();
   if (typeof refreshLocation === 'function') refreshLocation(true, true);
-  showToast('已出勤 ' + rec.time + (loc ? ' · ' + loc : '') + (stale ? '（定位非实时，可手动修正）' : ''), 'success');
+  showToast('已出勤 ' + rec.time + ' · ' + rec.trainNumber + ' / ' + rec.locomotive + (stale ? '（定位非实时，可手动修正）' : ''), 'success');
 }
 
-function punchOut() {
-  var p = getPunch();
-  if (!p || !p.onDuty) { showToast('还没有出勤打卡', 'error'); return; }
-  var off = { date: nowDateStr(), time: nowHM(), location: currentLocLabel() };
-  // 优先用真实时间戳结算，避免跨天被按“时:分”算错
-  var startTs = 0;
-  if (p.onDuty.ts) {
-    startTs = p.onDuty.ts;
-  } else {
-    var sdt = new Date((p.onDuty.date || nowDateStr()) + 'T' + (p.onDuty.time || '00:00'));
-    startTs = isNaN(sdt.getTime()) ? 0 : sdt.getTime();
-  }
-  var duration = startTs ? Math.round((Date.now() - startTs) / 60000) : calcDuration(p.onDuty.time, off.time);
-  if (duration <= 0) { showToast('退勤时间需晚于出勤时间', 'error'); return; }
-  if (duration > 20 * 60) {
-    showToast('出勤已 ' + Math.round(duration / 60) + ' 小时，疑似漏退勤，请手动补录这条工时', 'error');
-    return;
-  }
+function completePunchOut(pending, details) {
+  var onDuty = pending.onDuty;
+  var off = pending.offDuty;
   var profile = getProfile();
   var roleEl = document.getElementById('punch-role');
   var punchRole = (roleEl && roleEl.value) || profile.defaultRole || 'driver';
@@ -70,13 +137,15 @@ function punchOut() {
     id: genId('wh'),
     createdAt: Date.now(),
     source: 'punch',
-    date: p.onDuty.date,
-    onDutyTime: p.onDuty.time,
-    crossDay: off.date !== p.onDuty.date ? true : undefined,
+    date: onDuty.date,
+    onDutyTime: onDuty.time,
+    crossDay: off.date !== onDuty.date ? true : undefined,
     offDutyTime: off.time,
-    duration: duration,
+    duration: pending.duration,
     role: punchRole,
-    location: p.onDuty.location || undefined,
+    trainNumber: details.trainNumber,
+    locomotive: details.locomotive,
+    location: onDuty.location || undefined,
     offDutyLocation: off.location || undefined,
     remark: '出勤打卡自动生成'
   };
@@ -86,7 +155,7 @@ function punchOut() {
   if (currentPage === 'dashboard') renderDashboard();
   if (currentPage === 'work-hours') renderWorkHours();
   if (currentPage === 'overtime') renderOvertime();
-  showToast('本次工时 ' + formatDuration(duration) + '，已自动记入工时表', 'success');
+  showToast('本次工时 ' + formatDuration(pending.duration) + '，车次、机车已关联到工时记录', 'success');
 }
 
 function renderPunchCard() {
@@ -118,6 +187,7 @@ function renderPunchCard() {
     var mins = calcDuration(p.onDuty.time, nowHM());
     if (mins < 0) mins = 0;
     statusEl.innerHTML = '已出勤 <b>' + p.onDuty.time + '</b>' + (p.onDuty.location ? ' · ' + p.onDuty.location : '') +
+      (p.onDuty.trainNumber || p.onDuty.locomotive ? '<br>车次 <b>' + escapeHtml(p.onDuty.trainNumber || '-') + '</b> · 机车 <b>' + escapeHtml(p.onDuty.locomotive || '-') + '</b>' : '') +
       '<br>已工作 <b>' + formatDuration(mins) + '</b>，点击「退勤」自动结算工时';
     if (inBtn) { inBtn.disabled = true; inBtn.style.opacity = '.5'; }
     if (outBtn) { outBtn.disabled = false; outBtn.style.opacity = '1'; }
@@ -548,7 +618,7 @@ function renderDashboard() {
   var whTable = document.getElementById('recent-wh');
   whTable.innerHTML = recentWh.length ? recentWh.map(function(w) {
     return '<tr><td>' + w.date + '</td><td><span class="badge ' + roleBadgeClass(w.role) + '">' + roleLabel(w.role) + '</span></td>' +
-      '<td>' + (w.trainNumber || '-') + '</td><td class="mono">' + w.onDutyTime + ' - ' + w.offDutyTime + '</td>' +
+      '<td>' + (w.trainNumber || '-') + (w.locomotive ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">机车 ' + escapeHtml(w.locomotive) + '</div>' : '') + '</td><td class="mono">' + w.onDutyTime + ' - ' + w.offDutyTime + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td></tr>';
   }).join('') : '<tr><td colspan="5" class="empty-state"><div class="text">暂无工时记录</div></td></tr>';
 
@@ -911,6 +981,7 @@ function appendWorkHourRows(list) {
       '<td><span class="badge ' + roleBadgeClass(w.role) + '">' + roleLabel(w.role) + '</span></td>' +
       '<td>' + (w.trainType ? trainTypeLabel(w.trainType) : '-') + '</td>' +
       '<td>' + (w.trainNumber || '-') + '</td>' +
+      '<td>' + escapeHtml(w.locomotive || '-') + '</td>' +
       '<td>' + (w.section || '-') + (w.location ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">📍' + w.location + '</div>' : '') + '</td>' +
       '<td class="mono">' + w.onDutyTime + ' - ' + w.offDutyTime + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td>' +
@@ -949,6 +1020,7 @@ function renderWorkHours() {
     var kw = whFilter.keyword.toLowerCase();
     list = list.filter(function(w) {
       return (w.trainNumber || '').toLowerCase().indexOf(kw) >= 0 ||
+             (w.locomotive || '').toLowerCase().indexOf(kw) >= 0 ||
              (w.remark || '').toLowerCase().indexOf(kw) >= 0 ||
              (w.section || '').toLowerCase().indexOf(kw) >= 0;
     });
@@ -957,7 +1029,7 @@ function renderWorkHours() {
   filteredWorkHours = list;
   var tbody = document.getElementById('wh-table-body');
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state"><div class="icon">📋</div><div class="text">暂无工时记录，点击「添加记录」开始录入</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state"><div class="icon">📋</div><div class="text">暂无工时记录，点击「添加记录」开始录入</div></td></tr>';
     updateLoadMoreBtn('wh', 0, 0);
     return;
   }
@@ -981,6 +1053,7 @@ function openWorkHourForm(editId) {
       form.wh_offDuty.value = w.offDutyTime;
       form.wh_role.value = w.role;
       form.wh_trainNumber.value = w.trainNumber || '';
+      form.wh_locomotive.value = w.locomotive || '';
       form.wh_trainType.value = w.trainType || '';
       form.wh_direction.value = w.direction || '';
       updateSectionOptions();
@@ -1028,6 +1101,7 @@ function submitWorkHour(e) {
     duration: duration,
     role: role,
     trainNumber: form.wh_trainNumber.value || undefined,
+    locomotive: form.wh_locomotive.value || undefined,
     trainType: form.wh_trainType.value || undefined,
     direction: form.wh_direction.value || undefined,
     section: form.wh_section.value || undefined,
