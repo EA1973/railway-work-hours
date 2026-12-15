@@ -766,7 +766,6 @@ function updateSectionOptions() {
     list = getSectionsByCat("short");
   } else {
     list = getAllSectionNames();
-  updateSectionFeeDisplay();
   }
   sectionSelect.innerHTML = '<option value="">请选择区段</option>';
   list.forEach(function(s) {
@@ -775,6 +774,7 @@ function updateSectionOptions() {
     sectionSelect.appendChild(opt);
   });
   if (list.indexOf(current) >= 0) sectionSelect.value = current;
+  updateSectionFeeDisplay();
 }
 
 function updateSectionFeeDisplay() {
@@ -1073,7 +1073,7 @@ function appendWorkHourRows(list) {
       '<td>' + (w.trainType ? trainTypeLabel(w.trainType) : '-') + '</td>' +
       '<td>' + (w.trainNumber || '-') + '</td>' +
       '<td>' + escapeHtml(w.locomotive || '-') + '</td>' +
-      '<td>' + (w.section || '-') + (w.location ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">📍' + w.location + '</div>' : '') + '</td>' +
+      '<td>' + escapeHtml(w.section || '-') + (w.location ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">📍' + escapeHtml(w.location) + '</div>' : '') + '</td>' +
       '<td class="mono">' + w.onDutyTime + ' - ' + w.offDutyTime + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td>' +
       '<td class="text-right">' +
@@ -1623,8 +1623,8 @@ function renderSectionExpenses() {
     return;
   }
   tbody.innerHTML = sections.map(function(s) {
-    return '<tr><td>' + s + '</td><td>' + map[s].count + ' 条</td>' +
-      '<td class="mono" style="text-align:right">¥' + map[s].total.toFixed(2) + '</td></tr>';
+    return '<tr><td>' + escapeHtml(s) + '</td><td>' + map[s].count + ' 条</td>' +
+      '<td class="mono" style="text-align:right">¥' + Number(map[s].total || 0).toFixed(2) + '</td></tr>';
   }).join('');
 }
 
@@ -1649,15 +1649,40 @@ function renderSectionRatesForm() {
   var container = document.getElementById('section-rates-list');
   if (!container) return;
   var rates = getSectionRates();
-  container.innerHTML = getAllSectionNames().map(function(s) {
+  container.innerHTML = '';
+  getAllSectionNames().forEach(function(s) {
     var val = rates[s] != null ? rates[s] : (DEFAULT_SECTION_RATES[s] || 0);
-    return '<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #f1f5f9">' +
-      '<span style="font-size:13px;color:#334155;flex:1;min-width:0">' + s + '</span>' +
-      '<input type="number" min="0" step="0.01" data-section="' + s + '" value="' + val + '" ' +
-      'style="width:80px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:13px;text-align:right">' +
-      '<span style="font-size:13px;color:#64748b;width:20px">元</span>' +
-      '<button type="button" onclick="removeSection(\'' + s.replace(/'/g,"\\'") + '\')" style="border:none;background:#fef2f2;color:#dc2626;padding:4px 8px;border-radius:4px;font-size:12px;cursor:pointer">删</button></div>';
-  }).join('');
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #f1f5f9';
+
+    var name = document.createElement('span');
+    name.style.cssText = 'font-size:13px;color:#334155;flex:1;min-width:0;word-break:break-all';
+    name.textContent = s;
+
+    var input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.step = '0.01';
+    input.dataset.section = s;
+    input.value = String(val);
+    input.style.cssText = 'width:80px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:13px;text-align:right';
+
+    var unit = document.createElement('span');
+    unit.style.cssText = 'font-size:13px;color:#64748b;width:20px';
+    unit.textContent = '元';
+
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '删';
+    del.style.cssText = 'border:none;background:#fef2f2;color:#dc2626;padding:4px 8px;border-radius:4px;font-size:12px;cursor:pointer';
+    del.addEventListener('click', function() { removeSection(s); });
+
+    row.appendChild(name);
+    row.appendChild(input);
+    row.appendChild(unit);
+    row.appendChild(del);
+    container.appendChild(row);
+  });
 }
 function saveSectionRates() {
   var rates = {};
