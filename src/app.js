@@ -29,25 +29,85 @@ function escapeHtml(value) {
 }
 
 var pendingPunch = null;
+var punchSectionTouched = false;
 
-function latestPunchDetails() {
-  var list = getWorkHours().slice().sort(function(a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-  var last = list.find(function(w) { return w.trainNumber || w.locomotive; }) || {};
-  return { trainNumber: last.trainNumber || '', locomotive: last.locomotive || '' };
+function fillPunchSectionOptions(selected) {
+  var sel = document.getElementById('punch-section');
+  if (!sel) return;
+  var names = getAllSectionNames();
+  if (selected && names.indexOf(selected) < 0) names = names.concat([selected]);
+  sel.innerHTML = '';
+  var first = document.createElement('option');
+  first.value = ''; first.textContent = '请选择区段';
+  sel.appendChild(first);
+  names.forEach(function(name) {
+    var opt = document.createElement('option');
+    opt.value = name; opt.textContent = name;
+    sel.appendChild(opt);
+  });
+  sel.value = selected && names.indexOf(selected) >= 0 ? selected : '';
+}
+
+function onPunchSectionChange() {
+  punchSectionTouched = true;
+}
+
+function updatePunchSectionSuggestion(freshLabel) {
+  if (!pendingPunch || pendingPunch.type !== 'out') return;
+  var p = getPunch();
+  if (!p || !p.onDuty) return;
+  if (freshLabel && pendingPunch.offDuty) pendingPunch.offDuty.location = freshLabel;
+  var startLabel = p.onDuty.location || '';
+  var endLabel = (pendingPunch.offDuty && pendingPunch.offDuty.location) || '';
+  var startHub = hubOfLocation(startLabel);
+  var endHub = hubOfLocation(endLabel);
+  var guess = guessSectionFromStations(startLabel, endLabel);
+  var hintEl = document.getElementById('punch-section-hint');
+  var sel = document.getElementById('punch-section');
+  var note = '';
+  if (guess) {
+    note = 'GPS：' + startHub + ' → ' + endHub + '，建议区段「' + guess + '」';
+    if (!punchSectionTouched && sel) {
+      if (getAllSectionNames().indexOf(guess) >= 0) sel.value = guess;
+      else note += '（该区段未在列表中，请手动选择）';
+    }
+  } else if (startHub && endHub && startHub === endHub) {
+    note = 'GPS：' + startHub + ' → ' + endHub + '（同站折返），请手动选择区段';
+  } else if (!startHub || !endHub) {
+    note = '未获取到完整起终点定位，请手动选择区段';
+  } else {
+    note = 'GPS：' + startHub + ' → ' + endHub + '，暂无对应区段，请手动选择';
+  }
+  if (hintEl) hintEl.textContent = note;
 }
 
 function openPunchDetails(kind) {
   var p = getPunch();
-  var details = kind === 'out' && p && p.onDuty ? {
-    trainNumber: p.onDuty.trainNumber || '', locomotive: p.onDuty.locomotive || ''
-  } : latestPunchDetails();
-  document.getElementById('punch-detail-title').textContent = kind === 'out' ? '填写退勤信息' : '填写出勤信息';
-  document.getElementById('punch-detail-desc').textContent = kind === 'out'
-    ? '已带出出勤时的车次、机车，可修改；确认后自动结算并关联到本次工时记录'
-    : '车次、机车将随本次打卡自动关联到工时记录';
-  document.getElementById('punch-detail-submit').textContent = kind === 'out' ? '确认退勤并记工时' : '确认出勤';
+  var isOut = kind === 'out' && p && p.onDuty;
+  var onDuty = isOut ? p.onDuty : null;
+  var details = onDuty ? {
+    trainNumber: onDuty.trainNumber || '',
+    locomotive: onDuty.locomotive || '',
+    section: onDuty.section || ''
+  } : { trainNumber: '', locomotive: '', section: '' };
+  var form = document.getElementById('punch-detail-form');
+  if (form && form.reset) form.reset();
+  document.getElementById('punch-detail-title').textContent = isOut ? '填写退勤信息' : '填写出勤信息';
+  document.getElementById('punch-detail-desc').textContent = isOut
+    ? '已带出出勤时的车次、机车；值乘区段按起终点 GPS 自动判断，可手动修改。确认后自动结算并关联到本次工时记录'
+    : '车次、机车、值乘区段将自动关联到本次工时记录；出勤弹窗每次打开均为空白';
+  document.getElementById('punch-detail-submit').textContent = isOut ? '确认退勤并记工时' : '确认出勤';
   document.getElementById('punch-train-number').value = details.trainNumber;
   document.getElementById('punch-locomotive').value = details.locomotive;
+  fillPunchSectionOptions(details.section);
+  var hintEl = document.getElementById('punch-section-hint');
+  if (isOut) {
+    punchSectionTouched = !!details.section;
+    updatePunchSectionSuggestion('');
+  } else {
+    punchSectionTouched = false;
+    if (hintEl) hintEl.textContent = '出勤时记录起点定位，退勤时按起终点 GPS 自动判断值乘区段，也可现在手动选择';
+  }
   openModal('punch-detail-modal');
   setTimeout(function() { document.getElementById('punch-train-number').focus(); }, 50);
 }
@@ -84,6 +144,10 @@ function punchOut() {
   }
   pendingPunch = { type: 'out', onDuty: p.onDuty, offDuty: off, duration: duration };
   openPunchDetails('out');
+  // 退勤时刷新一次实时定位，用于按起终点判断值乘区段（失败则沿用缓存定位）
+  refreshLocation(true, true, function(info) {
+    if (pendingPunch && pendingPunch.type === 'out') updatePunchSectionSuggestion(info && info.label ? info.label : '');
+  });
 }
 
 function confirmPunchDetails(e) {
@@ -91,10 +155,15 @@ function confirmPunchDetails(e) {
   if (!pendingPunch) { closeModal('punch-detail-modal'); return; }
   var details = {
     trainNumber: document.getElementById('punch-train-number').value.trim(),
-    locomotive: document.getElementById('punch-locomotive').value.trim()
+    locomotive: document.getElementById('punch-locomotive').value.trim(),
+    section: document.getElementById('punch-section').value
   };
   if (!details.trainNumber || !details.locomotive) {
     showToast('请填写出勤车次和机车', 'error');
+    return;
+  }
+  if (pendingPunch.type === 'out' && !details.section) {
+    showToast('请选择值乘区段', 'error');
     return;
   }
   var pending = pendingPunch;
@@ -118,13 +187,15 @@ function completePunchIn(details) {
   }
   var rec = {
     date: nowDateStr(), time: nowHM(), location: loc, ts: Date.now(),
-    trainNumber: details.trainNumber, locomotive: details.locomotive
+    trainNumber: details.trainNumber, locomotive: details.locomotive,
+    section: details.section || undefined
   };
   if (c) { rec.lat = c.lat || null; rec.lng = c.lng || null; }
   setPunch({ onDuty: rec, offDuty: null });
   renderPunchCard();
   if (typeof refreshLocation === 'function') refreshLocation(true, true);
-  showToast('已出勤 ' + rec.time + ' · ' + rec.trainNumber + ' / ' + rec.locomotive + (stale ? '（定位非实时，可手动修正）' : ''), 'success');
+  showToast('已出勤 ' + rec.time + ' · ' + rec.trainNumber + ' / ' + rec.locomotive +
+    (rec.section ? ' / ' + rec.section : '') + (stale ? '（定位非实时，可手动修正）' : ''), 'success');
 }
 
 function completePunchOut(pending, details) {
@@ -145,17 +216,21 @@ function completePunchOut(pending, details) {
     role: punchRole,
     trainNumber: details.trainNumber,
     locomotive: details.locomotive,
+    section: details.section || undefined,
     location: onDuty.location || undefined,
     offDutyLocation: off.location || undefined,
     remark: '出勤打卡自动生成'
   };
   saveRecord('workHours', item); // 只写当年键，不整块重写
+  var synced = (typeof syncAutoExpenses === 'function') ? syncAutoExpenses() : null;
   setPunch(null);
   renderPunchCard();
   if (currentPage === 'dashboard') renderDashboard();
   if (currentPage === 'work-hours') renderWorkHours();
+  if (currentPage === 'crew-expense') renderExpenses();
   if (currentPage === 'overtime') renderOvertime();
-  showToast('本次工时 ' + formatDuration(pending.duration) + '，车次、机车已关联到工时记录', 'success');
+  var feeText = synced && synced.created > 0 ? '，已自动生成乘务费' : '';
+  showToast('本次工时 ' + formatDuration(pending.duration) + '，车次、机车、区段已关联到工时记录' + feeText, 'success');
 }
 
 function renderPunchCard() {
@@ -187,7 +262,7 @@ function renderPunchCard() {
     var mins = calcDuration(p.onDuty.time, nowHM());
     if (mins < 0) mins = 0;
     statusEl.innerHTML = '已出勤 <b>' + p.onDuty.time + '</b>' + (p.onDuty.location ? ' · ' + p.onDuty.location : '') +
-      (p.onDuty.trainNumber || p.onDuty.locomotive ? '<br>车次 <b>' + escapeHtml(p.onDuty.trainNumber || '-') + '</b> · 机车 <b>' + escapeHtml(p.onDuty.locomotive || '-') + '</b>' : '') +
+      (p.onDuty.trainNumber || p.onDuty.locomotive || p.onDuty.section ? '<br>车次 <b>' + escapeHtml(p.onDuty.trainNumber || '-') + '</b> · 机车 <b>' + escapeHtml(p.onDuty.locomotive || '-') + '</b>' + (p.onDuty.section ? ' · 区段 <b>' + escapeHtml(p.onDuty.section) + '</b>' : '') : '') +
       '<br>已工作 <b>' + formatDuration(mins) + '</b>，点击「退勤」自动结算工时';
     if (inBtn) { inBtn.disabled = true; inBtn.style.opacity = '.5'; }
     if (outBtn) { outBtn.disabled = false; outBtn.style.opacity = '1'; }
@@ -241,10 +316,11 @@ function pickStation(v) {
   if (el) el.value = v;
 }
 
-function refreshLocation(force, silent) {
+function refreshLocation(force, silent, cb) {
   var el = document.getElementById('loc-current');
   if (!navigator.geolocation) {
     if (el) el.textContent = '当前环境不支持定位';
+    if (typeof cb === 'function') cb(null);
     return;
   }
   if (locBusy && !force) return;
@@ -265,6 +341,7 @@ function refreshLocation(force, silent) {
       inp.value = info.label;
     }
     if (force && !silent && typeof showToast === 'function') showToast('已定位：' + info.label, 'success');
+    if (typeof cb === 'function') cb(info);
   }, function (err) {
     locBusy = false;
     var msgs = { 1: '定位权限被拒绝', 2: '无法获取位置', 3: '定位超时' };
@@ -273,6 +350,7 @@ function refreshLocation(force, silent) {
     if (force && !silent && typeof showToast === 'function') showToast(msg, 'error');
     var c = getCachedLocation();
     if (c && c.label) updateLocationDisplay(c.label + '（上次定位）');
+    if (typeof cb === 'function') cb(null);
   }, { enableHighAccuracy: true, timeout: 12000, maximumAge: force ? 0 : 600000 });
 }
 
@@ -995,13 +1073,19 @@ function appendWorkHourRows(list) {
 function appendExpenseRows(list) {
   var tbody = document.getElementById('ex-table-body');
   tbody.innerHTML = list.map(function(e) {
+    var trainCell = escapeHtml(e.trainNumber || '-') +
+      (e.locomotive ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">机车 ' + escapeHtml(e.locomotive) + '</div>' : '');
+    var typeCell = escapeHtml(e.type || '-') +
+      (e.autoGenerated ? ' <span style="font-size:10px;color:#0369a1;background:#e0f2fe;padding:1px 5px;border-radius:3px">自动</span>' : '');
     return '<tr>' +
       '<td>' + e.date + '</td>' +
-      '<td>' + (e.trainNumber || '-') + '</td>' +
-      '<td>' + (e.type || '-') + '</td>' +
+      '<td>' + trainCell + '</td>' +
+      '<td>' + escapeHtml(e.section || '-') + '</td>' +
+      '<td class="mono">' + (e.duration ? formatDuration(e.duration) : '-') + '</td>' +
+      '<td>' + typeCell + '</td>' +
       '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + roleLabel(e.role) + '</span></td>' +
-      '<td class="mono text-right">¥' + e.amount.toFixed(2) + '</td>' +
-      '<td>' + (e.remark || '-') + '</td>' +
+      '<td class="mono text-right">¥' + Number(e.amount || 0).toFixed(2) + '</td>' +
+      '<td>' + escapeHtml(e.remark || '-') + '</td>' +
       '<td class="text-right">' +
         '<button class="btn btn-sm btn-ghost" onclick="editExpense(\'' + e.id + '\')">编辑</button>' +
         '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteExpense(\'' + e.id + '\')">删除</button>' +
@@ -1125,9 +1209,11 @@ function submitWorkHour(e) {
     showToast('工时记录已添加', 'success');
   }
   saveRecord('workHours', item, oldDate); // 改日期跨计薪年时，先写新键再清旧键
+  syncAutoExpenses(); // 新增/修改工时后，同步自动生成乘务费
   closeModal('wh-modal');
   renderWorkHours();
   if (currentPage === 'dashboard') renderDashboard();
+  if (currentPage === 'crew-expense') renderExpenses();
   if (currentPage === 'overtime') renderOvertime();
 }
 
@@ -1136,16 +1222,140 @@ function deleteWorkHour(id) {
   if (!confirm('确定要删除这条工时记录吗？此操作不可撤销。')) return;
   var target = getWorkHours().find(function(w) { return w.id === id; });
   deleteRecordById('workHours', id, target && target.date);
+  removeAutoExpenseForWorkHour(id);
   showToast('记录已删除', 'success');
   renderWorkHours();
   if (currentPage === 'dashboard') renderDashboard();
+  if (currentPage === 'crew-expense') renderExpenses();
   if (currentPage === 'overtime') renderOvertime();
 }
 
 // ---------- 乘务费用页 ----------
 var exFilter = { dateFrom: '', dateTo: '', type: 'all', keyword: '' };
+var AUTO_EXPENSE_TYPE = '出乘费';
+var AUTO_EXPENSE_SUPPRESSED_KEY = 'railway_auto_expense_suppressed_v1';
+
+function getAutoExpenseSuppressed() {
+  try {
+    var arr = JSON.parse(localStorage.getItem(AUTO_EXPENSE_SUPPRESSED_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function setAutoExpenseSuppressed(arr) {
+  try { localStorage.setItem(AUTO_EXPENSE_SUPPRESSED_KEY, JSON.stringify(arr)); } catch (e) {}
+}
+function suppressAutoExpense(workHourId) {
+  if (!workHourId) return;
+  var arr = getAutoExpenseSuppressed();
+  if (arr.indexOf(workHourId) < 0) { arr.push(workHourId); setAutoExpenseSuppressed(arr); }
+}
+function unsuppressAutoExpense(workHourId) {
+  if (!workHourId) return;
+  var arr = getAutoExpenseSuppressed();
+  if (arr.indexOf(workHourId) >= 0) setAutoExpenseSuppressed(arr.filter(function(id) { return id !== workHourId; }));
+}
+
+// 根据工时记录构建自动乘务费：取日期、车次、机车、值乘区段、工时、角色，金额取区段标准
+function buildAutoExpenseRecord(w, existing) {
+  if (!w || !w.id || !w.trainNumber || !w.section) return null;
+  var amount;
+  if (existing && existing.autoGenerated && existing.section === w.section && existing.amount > 0) {
+    amount = existing.amount; // 标准费用调整不追溯已生成的记录
+  } else {
+    amount = getSectionRate(w.section);
+  }
+  if (!(amount > 0)) return null;
+  var parts = ['工时自动关联'];
+  if (w.locomotive) parts.push('机车 ' + w.locomotive);
+  if (w.duration) parts.push('工时 ' + formatDuration(w.duration));
+  parts.push('区段 ' + w.section);
+  return {
+    id: existing ? existing.id : genId('ce'),
+    createdAt: existing && existing.createdAt ? existing.createdAt : Date.now(),
+    updatedAt: Date.now(),
+    source: 'workhour',
+    autoGenerated: true,
+    workHourId: w.id,
+    date: w.date,
+    trainNumber: w.trainNumber,
+    locomotive: w.locomotive || undefined,
+    section: w.section,
+    duration: w.duration,
+    role: w.role,
+    type: AUTO_EXPENSE_TYPE,
+    amount: amount,
+    remark: parts.join(' · ')
+  };
+}
+
+function autoExpenseChanged(existing, built) {
+  var keys = ['date', 'trainNumber', 'locomotive', 'section', 'duration', 'role', 'type', 'amount', 'remark'];
+  for (var i = 0; i < keys.length; i++) {
+    if ((existing[keys[i]] || '') !== (built[keys[i]] || '')) return true;
+  }
+  return false;
+}
+
+// 全量同步：为每条含车次、区段的工时自动生成/更新一条出乘费；用户删除过的不再生成
+function syncAutoExpenses() {
+  var workHours = getWorkHours();
+  var expenses = getExpenses();
+  var suppressed = getAutoExpenseSuppressed();
+  var linked = {};
+  expenses.forEach(function(e) { if (e && e.workHourId) linked[e.workHourId] = e; });
+  var ids = {};
+  var created = 0, updated = 0, removed = 0;
+
+  workHours.forEach(function(w) {
+    if (!w || !w.id) return;
+    ids[w.id] = true;
+    if (suppressed.indexOf(w.id) >= 0) return;
+    var ex = linked[w.id];
+    var built = buildAutoExpenseRecord(w, ex);
+    if (ex) {
+      if (!ex.autoGenerated) return; // 用户手动改过，保留人工内容
+      if (!built) {
+        deleteRecordById('crewExpenses', ex.id, ex.date);
+        removed++;
+      } else if (autoExpenseChanged(ex, built)) {
+        saveRecord('crewExpenses', built, ex.date);
+        updated++;
+      }
+      return;
+    }
+    if (!built) return;
+    // 兼容旧版手工费用：同日期、同车次的出乘费已有记录则不重复生成
+    var covered = expenses.some(function(o) {
+      return o && !o.workHourId && o.date === w.date && o.trainNumber === w.trainNumber && o.type === AUTO_EXPENSE_TYPE;
+    });
+    if (covered) return;
+    saveRecord('crewExpenses', built);
+    expenses.push(built);
+    linked[w.id] = built;
+    created++;
+  });
+
+  expenses.forEach(function(e) {
+    if (e && e.autoGenerated && e.workHourId && !ids[e.workHourId]) {
+      deleteRecordById('crewExpenses', e.id, e.date);
+      removed++;
+    }
+  });
+  return { created: created, updated: updated, removed: removed };
+}
+
+function removeAutoExpenseForWorkHour(workHourId) {
+  if (!workHourId) return;
+  getExpenses().forEach(function(e) {
+    if (e && e.autoGenerated && e.workHourId === workHourId) {
+      deleteRecordById('crewExpenses', e.id, e.date);
+    }
+  });
+  unsuppressAutoExpense(workHourId);
+}
 
 function renderExpenses() {
+  try { syncAutoExpenses(); } catch (e) { console.error('自动生成乘务费失败:', e); }
   exPage = 1;
   var list = getExpenses().sort(function(a,b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
 
@@ -1155,7 +1365,9 @@ function renderExpenses() {
   if (exFilter.keyword) {
     var kw = exFilter.keyword.toLowerCase();
     list = list.filter(function(e) {
-      return e.trainNumber.toLowerCase().indexOf(kw) >= 0 ||
+      return (e.trainNumber || '').toLowerCase().indexOf(kw) >= 0 ||
+             (e.locomotive || '').toLowerCase().indexOf(kw) >= 0 ||
+             (e.section || '').toLowerCase().indexOf(kw) >= 0 ||
              (e.remark || '').toLowerCase().indexOf(kw) >= 0;
     });
   }
@@ -1163,7 +1375,7 @@ function renderExpenses() {
   filteredExpenses = list;
   var tbody = document.getElementById('ex-table-body');
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-state"><div class="icon">💳</div><div class="text">暂无费用记录</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state"><div class="icon">💳</div><div class="text">暂无费用记录</div></td></tr>';
     updateLoadMoreBtn('ex', 0, 0);
     return;
   }
@@ -1232,8 +1444,18 @@ function submitExpense(e) {
   var oldDate = null;
   if (editId) {
     var prev = getExpenses().find(function(x) { return x.id === editId; });
-    if (prev) oldDate = prev.date;
+    if (prev) {
+      oldDate = prev.date;
+      if (prev.createdAt) item.createdAt = prev.createdAt;
+      if (prev.workHourId) item.workHourId = prev.workHourId;
+      if (prev.section) item.section = prev.section;
+      if (prev.duration) item.duration = prev.duration;
+      if (prev.locomotive) item.locomotive = prev.locomotive;
+      if (prev.autoGenerated) { item.autoGenerated = false; item.manuallyEdited = true; }
+      else if (prev.autoGenerated === false) item.autoGenerated = false;
+    }
     item.id = editId;
+    item.updatedAt = Date.now();
     showToast('记录已更新', 'success');
   } else {
     item.id = genId('ce');
@@ -1251,6 +1473,7 @@ function editExpense(id) { openExpenseForm(id); }
 function deleteExpense(id) {
   if (!confirm('确定要删除这条费用记录吗？此操作不可撤销。')) return;
   var target = getExpenses().find(function(e) { return e.id === id; });
+  if (target && target.autoGenerated && target.workHourId) suppressAutoExpense(target.workHourId);
   deleteRecordById('crewExpenses', id, target && target.date);
   showToast('记录已删除', 'success');
   renderExpenses();
@@ -1380,7 +1603,7 @@ function renderSectionExpenses() {
   // 按区段汇总
   var map = {};
   expenses.forEach(function(e) {
-    var section = trainToSection[e.trainNumber] || '未关联区段';
+    var section = e.section || trainToSection[e.trainNumber] || '未关联区段';
     if (!map[section]) map[section] = { count: 0, total: 0 };
     map[section].count++;
     map[section].total += e.amount;

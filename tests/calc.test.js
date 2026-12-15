@@ -144,3 +144,20 @@ test('远距标记：超过 50km 才标红', () => {
   assert.strictEqual(calc.buildLocationLabel(36.3826, 94.9070, 20).far, false);
   assert.strictEqual(calc.buildLocationLabel(36.9500, 98.2000, 20).far, false);
 });
+
+test('GPS 区段：按起终点归属大致判断值乘区段', () => {
+  assert.strictEqual(calc.hubOfLocation('西宁机务段'), '西宁');
+  assert.strictEqual(calc.hubOfLocation('柯柯乘务公寓（上次定位08:00）'), '柯柯');
+  assert.strictEqual(calc.hubOfLocation('格尔木南折返段'), '格尔木');
+  assert.strictEqual(calc.guessSectionFromStations('西宁机务段', '柯柯乘务公寓'), '西宁-柯柯');
+  assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '格尔木机务段'), '柯柯-格尔木');
+  assert.strictEqual(calc.guessSectionFromStations('格尔木南折返段', '西宁机务段'), '格尔木-西宁');
+  assert.strictEqual(calc.guessSectionFromStations('西宁机务段', '格尔木南折返段'), '西宁-格尔木');
+});
+
+test('GPS 区段：同站折返或无定位时不猜测，留给手动选择', () => {
+  assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '柯柯乘务公寓'), '');
+  assert.strictEqual(calc.guessSectionFromStations('格尔木机务段', '格尔木南折返段'), '');
+  assert.strictEqual(calc.guessSectionFromStations('', '西宁机务段'), '');
+  assert.strictEqual(calc.guessSectionFromStations('未知地点', '西宁机务段'), '');
+});

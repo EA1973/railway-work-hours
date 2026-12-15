@@ -215,7 +215,7 @@
   <!-- 乘务费用 -->
   <section id="page-crew-expense" class="page">
     <h1>乘务费</h1>
-    <p class="subtitle">记录和管理每趟乘务的费用信息</p>
+    <p class="subtitle">根据工时记录自动生成乘务费，包含车次、机车、值乘区段与工时</p>
 
     <div class="summary-bar">
       <div>
@@ -244,7 +244,7 @@
               <option value="其他">其他</option>
             </select>
           </label>
-          <label>搜索<br><input type="text" placeholder="车次/备注" oninput="exFilter.keyword=this.value;renderExpenses()"></label>
+          <label>搜索<br><input type="text" placeholder="车次/区段/备注" oninput="exFilter.keyword=this.value;renderExpenses()"></label>
         </div>
       </div>
     </div>
@@ -254,7 +254,7 @@
         <div class="table-wrap">
           <table>
             <thead><tr>
-              <th>日期</th><th>车次</th><th>类型</th><th>角色</th><th>金额</th><th>备注</th><th style="text-align:right">操作</th>
+              <th>日期</th><th>车次</th><th>值乘区段</th><th>工时</th><th>类型</th><th>角色</th><th>金额</th><th>备注</th><th style="text-align:right">操作</th>
             </tr></thead>
             <tbody id="ex-table-body"></tbody>
           </table>
@@ -651,9 +651,16 @@
           <label>出勤车次 *</label>
           <input type="text" id="punch-train-number" placeholder="如 11231" autocomplete="off" required>
         </div>
-        <div class="form-group" style="margin-bottom:0">
+        <div class="form-group">
           <label>机车 *</label>
           <input type="text" id="punch-locomotive" placeholder="如 HXD1C 0123" autocomplete="off" required>
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label>值乘区段 <span style="font-weight:400;color:#94a3b8;font-size:11px">（退勤时按 GPS 自动判断，可手动修改）</span></label>
+          <select id="punch-section" onchange="onPunchSectionChange()">
+            <option value="">请选择区段</option>
+          </select>
+          <div id="punch-section-hint" style="font-size:11px;color:#94a3b8;margin-top:5px;line-height:1.5"></div>
         </div>
       </div>
       <div class="modal-footer">

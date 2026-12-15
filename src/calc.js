@@ -62,6 +62,32 @@ function buildLocationLabel(lat, lng, accuracy) {
   };
 }
 
+// 把定位地点归到大站：格尔木南折返段与格尔木机务段同属格尔木枢纽
+function hubOfLocation(location) {
+  var s = String(location || '');
+  if (!s) return '';
+  if (s.indexOf('西宁') >= 0) return '西宁';
+  if (s.indexOf('柯柯') >= 0) return '柯柯';
+  if (s.indexOf('格尔木') >= 0) return '格尔木';
+  return '';
+}
+
+// 按起终点 GPS 归属大致判断值乘区段（仅覆盖默认长交路，同站折返返回空由用户手动选择）
+var SECTION_BY_HUB_PAIR = {
+  '西宁|柯柯': '西宁-柯柯',
+  '柯柯|西宁': '柯柯-西宁',
+  '柯柯|格尔木': '柯柯-格尔木',
+  '格尔木|柯柯': '格尔木-柯柯',
+  '西宁|格尔木': '西宁-格尔木',
+  '格尔木|西宁': '格尔木-西宁'
+};
+function guessSectionFromStations(startLabel, endLabel) {
+  var a = hubOfLocation(startLabel);
+  var b = hubOfLocation(endLabel);
+  if (!a || !b || a === b) return '';
+  return SECTION_BY_HUB_PAIR[a + '|' + b] || '';
+}
+
 function calcDuration(onDuty, offDuty) {
   var a = onDuty.split(':').map(Number);
   var b = offDuty.split(':').map(Number);
@@ -241,6 +267,8 @@ if (typeof module !== 'undefined' && module.exports) {
     inStationBox: inStationBox,
     nearestStation: nearestStation,
     buildLocationLabel: buildLocationLabel,
+    hubOfLocation: hubOfLocation,
+    guessSectionFromStations: guessSectionFromStations,
     calcDuration: calcDuration,
     formatDuration: formatDuration,
     fmtMoney: fmtMoney,
