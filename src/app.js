@@ -10,14 +10,6 @@ function whLocInput() {
   return f && f.elements ? f.elements['wh_location'] : null;
 }
 
-function nowHM() {
-  var d = new Date();
-  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-}
-function nowDateStr() {
-  var d = new Date();
-  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-}
 function currentLocLabel() {
   var c = getCachedLocation();
   return c && c.label ? c.label : '';
@@ -30,6 +22,19 @@ function escapeHtml(value) {
 
 var pendingPunch = null;
 var punchSectionTouched = false;
+var punchLocSeq = 0;
+var punchLocState = null;
+var PUNCH_LOC_FRESH_MS = 30000;
+
+function pad2(n) { return ('0' + n).slice(-2); }
+function nowHM(d) {
+  d = d || new Date();
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function nowDateStr(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
 
 function fillPunchSectionOptions(selected) {
   var sel = document.getElementById('punch-section');
@@ -81,6 +86,123 @@ function updatePunchSectionSuggestion(freshLabel) {
   if (hintEl) hintEl.textContent = note;
 }
 
+function populatePunchLocationPick() {
+  var sel = document.getElementById('punch-location-pick');
+  if (!sel || sel.options.length) return;
+  var first = document.createElement('option');
+  first.value = '';
+  first.textContent = '定位失败时可手动选择地点';
+  sel.appendChild(first);
+  LOC_STATIONS.forEach(function(s) {
+    var opt = document.createElement('option');
+    opt.value = s.name;
+    opt.textContent = s.name;
+    sel.appendChild(opt);
+  });
+}
+
+function setPunchLocationHint(text, color) {
+  var hint = document.getElementById('punch-location-hint');
+  if (!hint) return;
+  hint.style.display = '';
+  hint.style.color = color || '#64748b';
+  hint.textContent = text;
+}
+
+function setPunchLocationFallback(show) {
+  var box = document.getElementById('punch-location-fallback');
+  if (box) box.style.display = show ? '' : 'none';
+}
+
+function showPunchLocationError(err) {
+  var msg = '定位失败，请重试或手动选择出勤地点';
+  if (err && err.message === 'UNSUPPORTED') msg = '当前环境不支持定位，请手动选择出勤地点';
+  else if (err && err.code === 1) msg = '定位权限被拒绝，请手动选择出勤地点';
+  else if (err && err.code === 2) msg = '无法获取位置，请移动到开阔处重试或手动选择';
+  else if (err && err.code === 3) msg = '定位超时，请重试或手动选择';
+  setPunchLocationHint(msg, '#dc2626');
+  setPunchLocationFallback(true);
+  var cacheBtn = document.getElementById('punch-use-cache-location');
+  if (cacheBtn) cacheBtn.style.display = (getCachedLocation() && getCachedLocation().label) ? '' : 'none';
+}
+
+function applyPunchLocation(info) {
+  if (!info || !info.label || !pendingPunch) return;
+  setPunchLocationFallback(false);
+  if (pendingPunch.type === 'in') {
+    pendingPunch.location = info.label;
+    var sourceText = info.manual ? '（手动选择）' : (info.locationSource === 'cache' ? '（上次定位）' : '');
+    setPunchLocationHint('出勤地点：' + info.label + sourceText + (info.far ? '（距离较远，请确认）' : ''), info.far ? '#dc2626' : '#16a34a');
+  } else if (pendingPunch.type === 'out' && pendingPunch.offDuty) {
+    pendingPunch.offDuty.location = info.label;
+    setPunchLocationHint('退勤地点：' + info.label + (info.far ? '（距离较远，请确认）' : ''), info.far ? '#dc2626' : '#16a34a');
+    updatePunchSectionSuggestion(info.label);
+  }
+  renderPunchCard();
+}
+
+function startPunchLocation() {
+  if (!pendingPunch) return Promise.reject(new Error('NO_PUNCH'));
+  var seq = ++punchLocSeq;
+  if (pendingPunch.type === 'in') {
+    setPunchLocationHint('正在获取实时出勤定位，请稍候…', '#64748b');
+  } else {
+    setPunchLocationHint('正在获取实时退勤定位，请稍候…', '#64748b');
+    var hintEl0 = document.getElementById('punch-section-hint');
+    if (hintEl0) hintEl0.textContent = '正在获取退勤定位…';
+  }
+  setPunchLocationFallback(false);
+
+  var req = requestFreshLocation({ timeout: 10000 }).then(function(info) {
+    if (seq !== punchLocSeq || !pendingPunch) return info;
+    punchLocState = { status: 'success', info: info, at: Date.now() };
+    applyPunchLocation(info);
+    return info;
+  }).catch(function(err) {
+    if (seq === punchLocSeq && pendingPunch) {
+      punchLocState = { status: 'error', error: err, at: Date.now() };
+      showPunchLocationError(err);
+    }
+    throw err;
+  });
+  punchLocState = { status: 'loading', promise: req, at: Date.now() };
+  req.catch(function() {});
+  return req;
+}
+
+function ensurePunchLocation() {
+  if (punchLocState && punchLocState.status === 'loading' && punchLocState.promise) {
+    return punchLocState.promise;
+  }
+  if (punchLocState && punchLocState.info) {
+    if (punchLocState.status === 'manual' || punchLocState.status === 'cache') {
+      return Promise.resolve(punchLocState.info);
+    }
+    if (punchLocState.status === 'success' && Date.now() - punchLocState.at <= PUNCH_LOC_FRESH_MS) {
+      return Promise.resolve(punchLocState.info);
+    }
+  }
+  return startPunchLocation();
+}
+
+function useManualPunchLocation() {
+  var sel = document.getElementById('punch-location-pick');
+  var label = sel && sel.value;
+  if (!label) { showToast('请先选择地点', 'error'); return; }
+  var info = { label: label, manual: true, locationSource: 'manual', time: Date.now(), accuracy: null, lat: null, lng: null };
+  cacheLocation(info);
+  punchLocState = { status: 'manual', info: info, at: Date.now() };
+  applyPunchLocation(info);
+}
+
+function useCachedPunchLocation() {
+  var c = getCachedLocation();
+  if (!c || !c.label) { showToast('暂无上次定位，请手动选择', 'error'); return; }
+  var info = Object.assign({}, c, { locationSource: 'cache' });
+  punchLocState = { status: 'cache', info: info, at: Date.now() };
+  applyPunchLocation(info);
+}
+
 function openPunchDetails(kind) {
   var p = getPunch();
   var isOut = kind === 'out' && p && p.onDuty;
@@ -92,12 +214,12 @@ function openPunchDetails(kind) {
   } : { trainNumber: '', locomotive: '', section: '' };
   var form = document.getElementById('punch-detail-form');
   if (form && form.reset) form.reset();
+  populatePunchLocationPick();
   var sectionGroup = document.getElementById('punch-section-group');
-  var locationHint = document.getElementById('punch-location-hint');
   document.getElementById('punch-detail-title').textContent = isOut ? '填写退勤信息' : '填写出勤信息';
   document.getElementById('punch-detail-desc').textContent = isOut
-    ? '已带出出勤时的车次、机车；值乘区段按起终点 GPS 自动判断，可手动修改。确认后自动结算并关联到本次工时记录'
-    : '车次、机车将自动关联到本次工时记录';
+    ? '已带出出勤时的车次、机车；确认时会等待最新退勤定位，值乘区段可手动修改。确认后自动结算并关联到本次工时记录'
+    : '确认时会等待最新出勤定位；车次、机车将自动关联到本次工时记录';
   document.getElementById('punch-detail-submit').textContent = isOut ? '确认退勤并记工时' : '确认出勤';
   document.getElementById('punch-train-number').value = details.trainNumber;
   document.getElementById('punch-locomotive').value = details.locomotive;
@@ -105,41 +227,46 @@ function openPunchDetails(kind) {
   var hintEl = document.getElementById('punch-section-hint');
   if (isOut) {
     if (sectionGroup) sectionGroup.style.display = '';
-    if (locationHint) locationHint.style.display = 'none';
     punchSectionTouched = !!details.section;
-    updatePunchSectionSuggestion('');
+    if (hintEl) hintEl.textContent = '正在获取退勤定位…';
   } else {
     if (sectionGroup) sectionGroup.style.display = 'none';
-    if (locationHint) {
-      locationHint.style.display = '';
-      var c0 = getCachedLocation();
-      var locText = c0 && c0.label ? c0.label : '未获取到定位';
-      locationHint.textContent = '出勤地点：' + locText + (c0 && c0.far ? '（距离较远，请确认）' : '');
-    }
     punchSectionTouched = false;
     if (hintEl) hintEl.textContent = '';
   }
+  setPunchLocationFallback(false);
   openModal('punch-detail-modal');
   setTimeout(function() { document.getElementById('punch-train-number').focus(); }, 50);
+  startPunchLocation().catch(function() {});
 }
 
 function closePunchDetails() {
+  punchLocSeq++;
+  punchLocState = null;
   pendingPunch = null;
+  setPunchLocationFallback(false);
   closeModal('punch-detail-modal');
 }
 
 function punchIn() {
   var p = getPunch();
   if (p && p.onDuty) { showToast('当前已出勤，请先退勤', 'error'); return; }
-  pendingPunch = { type: 'in' };
+  var now = new Date();
+  pendingPunch = {
+    type: 'in',
+    date: nowDateStr(now),
+    time: nowHM(now),
+    ts: now.getTime()
+  };
   openPunchDetails('in');
 }
 
 function punchOut() {
   var p = getPunch();
   if (!p || !p.onDuty) { showToast('还没有出勤打卡', 'error'); return; }
-  var off = { date: nowDateStr(), time: nowHM(), location: currentLocLabel(), ts: Date.now() };
-  // 点击退勤时即冻结时间，避免填写车次、机车耽误结算
+  var now = new Date();
+  var off = { date: nowDateStr(now), time: nowHM(now), location: '', ts: now.getTime() };
+  // 点击退勤时即冻结时间，避免等待定位和填写车次、机车耽误结算
   var startTs = 0;
   if (p.onDuty.ts) {
     startTs = p.onDuty.ts;
@@ -155,64 +282,81 @@ function punchOut() {
   }
   pendingPunch = { type: 'out', onDuty: p.onDuty, offDuty: off, duration: duration };
   openPunchDetails('out');
-  // 退勤时刷新一次实时定位，用于按起终点判断值乘区段（失败则沿用缓存定位）
-  refreshLocation(true, true, function(info) {
-    if (pendingPunch && pendingPunch.type === 'out') updatePunchSectionSuggestion(info && info.label ? info.label : '');
-  });
 }
 
-function confirmPunchDetails(e) {
+async function confirmPunchDetails(e) {
   e.preventDefault();
-  if (!pendingPunch) { closeModal('punch-detail-modal'); return; }
-  var isOutConfirm = pendingPunch.type === 'out';
+  if (!pendingPunch) { closePunchDetails(); return; }
+  var pendingType = pendingPunch.type;
   var details = {
     trainNumber: document.getElementById('punch-train-number').value.trim(),
     locomotive: document.getElementById('punch-locomotive').value.trim(),
-    section: isOutConfirm ? document.getElementById('punch-section').value : ''
+    section: pendingType === 'out' ? document.getElementById('punch-section').value : ''
   };
   if (!details.trainNumber || !details.locomotive) {
     showToast('请填写出勤车次和机车', 'error');
     return;
   }
-  if (isOutConfirm && !details.section) {
+  if (pendingType === 'out' && !details.section) {
     showToast('请选择值乘区段', 'error');
     return;
   }
-  var pending = pendingPunch;
-  pendingPunch = null;
-  closeModal('punch-detail-modal');
-  if (pending.type === 'in') completePunchIn(details);
-  else completePunchOut(pending, details);
-}
 
-function completePunchIn(details) {
-  var c = getCachedLocation();
-  var loc = '';
-  var stale = false;
-  if (c && c.label) {
-    loc = c.label;
-    if (c.time && (Date.now() - c.time) > 2 * 3600 * 1000) {
-      stale = true;
-      var d = new Date(c.time);
-      loc = c.label + '（上次定位' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）';
+  var btn = document.getElementById('punch-detail-submit');
+  var originalText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '定位中…'; }
+  try {
+    var info = await ensurePunchLocation();
+    if (!pendingPunch || pendingPunch.type !== pendingType) return;
+    var pending = pendingPunch;
+    if (pending.type === 'in') {
+      completePunchIn(pending, details, info);
+    } else {
+      if (pending.offDuty) pending.offDuty.location = info.label;
+      completePunchOut(pending, details, info);
+    }
+    punchLocSeq++;
+    punchLocState = null;
+    pendingPunch = null;
+    closeModal('punch-detail-modal');
+  } catch (err) {
+    if (pendingPunch) {
+      showPunchLocationError(err);
+      showToast('定位未完成，可重试或手动选择地点', 'error');
+    }
+  } finally {
+    if (btn && pendingPunch) {
+      btn.disabled = false;
+      btn.textContent = originalText || (pendingType === 'out' ? '确认退勤并记工时' : '确认出勤');
     }
   }
-  var rec = {
-    date: nowDateStr(), time: nowHM(), location: loc, ts: Date.now(),
-    trainNumber: details.trainNumber, locomotive: details.locomotive,
-    section: details.section || undefined
-  };
-  if (c) { rec.lat = c.lat || null; rec.lng = c.lng || null; }
-  setPunch({ onDuty: rec, offDuty: null });
-  renderPunchCard();
-  if (typeof refreshLocation === 'function') refreshLocation(true, true);
-  showToast('已出勤 ' + rec.time + ' · ' + rec.trainNumber + ' / ' + rec.locomotive +
-    (rec.section ? ' / ' + rec.section : '') + (stale ? '（定位非实时，可手动修正）' : ''), 'success');
 }
 
-function completePunchOut(pending, details) {
+function completePunchIn(pending, details, locationInfo) {
+  var info = locationInfo || {};
+  var rec = {
+    date: pending.date || nowDateStr(),
+    time: pending.time || nowHM(),
+    ts: pending.ts || Date.now(),
+    location: info.label || '',
+    locationSource: info.locationSource || (info.manual ? 'manual' : 'gps'),
+    trainNumber: details.trainNumber,
+    locomotive: details.locomotive,
+    section: details.section || undefined
+  };
+  if (info.lat != null) { rec.lat = info.lat; rec.lng = info.lng; }
+  setPunch({ onDuty: rec, offDuty: null });
+  renderPunchCard();
+  var fallbackText = rec.locationSource === 'manual' ? '（手动选择地点）' :
+    (rec.locationSource === 'cache' ? '（沿用上次定位）' : '');
+  showToast('已出勤 ' + rec.time + ' · ' + rec.trainNumber + ' / ' + rec.locomotive +
+    (rec.section ? ' / ' + rec.section : '') + fallbackText, 'success');
+}
+
+function completePunchOut(pending, details, locationInfo) {
   var onDuty = pending.onDuty;
   var off = pending.offDuty;
+  var info = locationInfo || {};
   var profile = getProfile();
   var roleEl = document.getElementById('punch-role');
   var punchRole = (roleEl && roleEl.value) || profile.defaultRole || 'driver';
@@ -231,7 +375,8 @@ function completePunchOut(pending, details) {
     locomotive: details.locomotive,
     section: details.section || undefined,
     location: onDuty.location || undefined,
-    offDutyLocation: off.location || undefined,
+    offDutyLocation: off.location || info.label || undefined,
+    offDutyLocationSource: info.locationSource || (info.manual ? 'manual' : 'gps'),
     remark: '出勤打卡自动生成'
   };
   saveRecord('workHours', item); // 只写当年键，不整块重写
@@ -329,6 +474,37 @@ function pickStation(v) {
   if (el) el.value = v;
 }
 
+function requestFreshLocation(options) {
+  options = options || {};
+  return new Promise(function(resolve, reject) {
+    if (!navigator.geolocation) {
+      reject(new Error('UNSUPPORTED'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(function(pos) {
+      var info = buildLocationLabel(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+      info.lat = pos.coords.latitude;
+      info.lng = pos.coords.longitude;
+      info.time = Date.now();
+      info.locationSource = 'gps';
+      cacheLocation(info);
+      updateLocationDisplay();
+      if (typeof renderPunchCard === 'function') renderPunchCard();
+      var whModal = document.getElementById('wh-modal');
+      var inp = whLocInput();
+      if (inp && whModal && whModal.classList.contains('active')) inp.value = info.label;
+      resolve(info);
+    }, function(err) {
+      reject(err || new Error('LOCATION_FAILED'));
+    }, {
+      enableHighAccuracy: true,
+      timeout: options.timeout || 10000,
+      maximumAge: 0
+    });
+  });
+}
+
+// 兼容旧调用/测试；正式业务只在出勤、退勤流程中调用 requestFreshLocation。
 function refreshLocation(force, silent, cb) {
   var el = document.getElementById('loc-current');
   if (!navigator.geolocation) {
@@ -339,32 +515,20 @@ function refreshLocation(force, silent, cb) {
   if (locBusy && !force) return;
   locBusy = true;
   if (force && !silent && el) el.textContent = '定位中…';
-  navigator.geolocation.getCurrentPosition(function (pos) {
+  requestFreshLocation({ timeout: 12000 }).then(function(info) {
     locBusy = false;
-    var info = buildLocationLabel(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
-    info.lat = pos.coords.latitude;
-    info.lng = pos.coords.longitude;
-    info.time = Date.now();
-    cacheLocation(info);
-    updateLocationDisplay(info.label + (info.inBox ? ' · 范围判定' : (info.km > 1 ? ' · 距约' + info.km + 'km' : '')) + ' · 精度' + info.accuracy + 'm' + (info.far ? ' · 请确认' : ''));
-    if (typeof renderPunchCard === 'function') renderPunchCard();
-    var inp = whLocInput();
-    var modal = document.getElementById('wh-modal');
-    if (inp && (force || (modal && modal.classList.contains('active')))) {
-      inp.value = info.label;
-    }
     if (force && !silent && typeof showToast === 'function') showToast('已定位：' + info.label, 'success');
     if (typeof cb === 'function') cb(info);
-  }, function (err) {
+  }).catch(function(err) {
     locBusy = false;
     var msgs = { 1: '定位权限被拒绝', 2: '无法获取位置', 3: '定位超时' };
-    var msg = msgs[err.code] || '定位失败';
+    var msg = (err && msgs[err.code]) || (err && err.message === 'UNSUPPORTED' ? '当前环境不支持定位' : '定位失败');
     if (force && !silent && el) el.textContent = msg;
     if (force && !silent && typeof showToast === 'function') showToast(msg, 'error');
     var c = getCachedLocation();
     if (c && c.label) updateLocationDisplay(c.label + '（上次定位）');
     if (typeof cb === 'function') cb(null);
-  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: force ? 0 : 600000 });
+  });
 }
 
 // ---------- 工具函数 ----------
@@ -1879,7 +2043,6 @@ document.addEventListener('DOMContentLoaded', function() {
   initData();
   initStationPick();
   renderPunchCard();
-  refreshLocation(true, true);
   setInterval(renderPunchCard, 60000);
 updateWhMonthLabel();
 updateExMonthLabel();

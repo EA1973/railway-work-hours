@@ -33,7 +33,7 @@
           <span style="display:inline-flex;width:20px;height:20px;border-radius:50%;background:#dcfce7;color:#16a34a;align-items:center;justify-content:center;font-size:11px">🕒</span>
           出勤打卡
         </div>
-        <div id="punch-station" style="font-size:11px;color:#64748b">定位中…</div>
+        <div id="punch-station" style="font-size:11px;color:#64748b">仅出勤/退勤时更新定位</div>
       </div>
       <div style="display:flex;gap:10px;margin-bottom:10px">
         <button class="btn btn-primary" style="flex:1;padding:12px" id="punch-in-btn" onclick="punchIn()">出勤</button>
@@ -473,12 +473,11 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>当前定位</label>
+              <label>最近打卡定位</label>
               <div style="display:flex;align-items:center;gap:8px">
                 <span id="loc-current" style="font-size:13px;color:#0f172a">未定位</span>
-                <button type="button" class="btn btn-sm" onclick="refreshLocation(true)">重新定位</button>
               </div>
-              <div style="font-size:11px;color:#94a3b8;margin-top:4px">出勤地点仅记录 西宁机务段／柯柯乘务公寓／格尔木机务段／格尔木南折返段 四个地点，数据不上传</div>
+              <div style="font-size:11px;color:#94a3b8;margin-top:4px">仅在出勤、退勤确认时更新定位；出勤地点仅记录 西宁机务段／柯柯乘务公寓／格尔木机务段／格尔木南折返段 四个地点，数据不上传</div>
             </div>
           </div>
         </div>
@@ -663,6 +662,13 @@
           <div id="punch-section-hint" style="font-size:11px;color:#94a3b8;margin-top:5px;line-height:1.5"></div>
         </div>
         <div id="punch-location-hint" style="display:none;font-size:12px;color:#64748b;margin-top:10px;line-height:1.6"></div>
+        <div id="punch-location-fallback" style="display:none;margin-top:8px">
+          <select id="punch-location-pick" style="width:100%;font-size:13px;margin-bottom:6px"></select>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="useManualPunchLocation()">使用所选地点</button>
+            <button type="button" class="btn btn-sm" id="punch-use-cache-location" onclick="useCachedPunchLocation()">沿用上次定位</button>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" onclick="closePunchDetails()">取消</button>
@@ -746,10 +752,7 @@
         </div>
         <div class="form-group">
           <label>出勤地点</label>
-          <div style="display:flex;gap:8px">
-            <input type="text" name="wh_location" readonly placeholder="自动定位（机务段/公寓/折返段）" style="flex:1;background:#f8fafc">
-            <button type="button" class="btn btn-sm" onclick="refreshLocation(true)">定位</button>
-          </div>
+          <input type="text" name="wh_location" readonly placeholder="取最近打卡定位，也可在下方手动选择" style="width:100%;background:#f8fafc">
           <select name="wh_location_pick" onchange="pickStation(this.value)" style="margin-top:6px">
             <option value="">手动选择站点（西宁／柯柯／格尔木／格尔木南）</option>
           </select>
