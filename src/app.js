@@ -114,16 +114,33 @@ function setPunchLocationFallback(show) {
   if (box) box.style.display = show ? '' : 'none';
 }
 
+function punchStartTimestamp(onDuty) {
+  if (!onDuty) return 0;
+  if (onDuty.ts) return onDuty.ts;
+  var sdt = new Date((onDuty.date || nowDateStr()) + 'T' + (onDuty.time || '00:00'));
+  return isNaN(sdt.getTime()) ? 0 : sdt.getTime();
+}
+
+// 退勤定位失败时，缓存很可能仍是出勤瞬间写入的起点，不能作为“上次退勤定位”误用。
+function isStaleStartLocationCache(c) {
+  if (!c || !c.time || !pendingPunch || pendingPunch.type !== 'out') return false;
+  var startTs = punchStartTimestamp(pendingPunch.onDuty);
+  return !!startTs && c.time <= startTs + 60000;
+}
+
 function showPunchLocationError(err) {
-  var msg = '定位失败，请重试或手动选择出勤地点';
-  if (err && err.message === 'UNSUPPORTED') msg = '当前环境不支持定位，请手动选择出勤地点';
-  else if (err && err.code === 1) msg = '定位权限被拒绝，请手动选择出勤地点';
+  var msg = '定位失败，请重试或手动选择' + (pendingPunch && pendingPunch.type === 'out' ? '退勤' : '出勤') + '地点';
+  if (err && err.message === 'UNSUPPORTED') msg = '当前环境不支持定位，请手动选择地点';
+  else if (err && err.code === 1) msg = '定位权限被拒绝，请手动选择地点';
   else if (err && err.code === 2) msg = '无法获取位置，请移动到开阔处重试或手动选择';
   else if (err && err.code === 3) msg = '定位超时，请重试或手动选择';
+  var c = getCachedLocation();
+  var staleStartCache = isStaleStartLocationCache(c);
+  if (staleStartCache) msg += '；上次缓存是出勤时的起点定位，建议手动选择退勤地点';
   setPunchLocationHint(msg, '#dc2626');
   setPunchLocationFallback(true);
   var cacheBtn = document.getElementById('punch-use-cache-location');
-  if (cacheBtn) cacheBtn.style.display = (getCachedLocation() && getCachedLocation().label) ? '' : 'none';
+  if (cacheBtn) cacheBtn.style.display = (c && c.label && !staleStartCache) ? '' : 'none';
 }
 
 function applyPunchLocation(info) {
@@ -198,6 +215,10 @@ function useManualPunchLocation() {
 function useCachedPunchLocation() {
   var c = getCachedLocation();
   if (!c || !c.label) { showToast('暂无上次定位，请手动选择', 'error'); return; }
+  if (isStaleStartLocationCache(c)) {
+    showToast('该定位是出勤时的起点，请手动选择退勤地点', 'error');
+    return;
+  }
   var info = Object.assign({}, c, { locationSource: 'cache' });
   punchLocState = { status: 'cache', info: info, at: Date.now() };
   applyPunchLocation(info);
@@ -267,13 +288,7 @@ function punchOut() {
   var now = new Date();
   var off = { date: nowDateStr(now), time: nowHM(now), location: '', ts: now.getTime() };
   // 点击退勤时即冻结时间，避免等待定位和填写车次、机车耽误结算
-  var startTs = 0;
-  if (p.onDuty.ts) {
-    startTs = p.onDuty.ts;
-  } else {
-    var sdt = new Date((p.onDuty.date || nowDateStr()) + 'T' + (p.onDuty.time || '00:00'));
-    startTs = isNaN(sdt.getTime()) ? 0 : sdt.getTime();
-  }
+  var startTs = punchStartTimestamp(p.onDuty);
   var duration = startTs ? Math.round((off.ts - startTs) / 60000) : calcDuration(p.onDuty.time, off.time);
   if (duration <= 0) { showToast('退勤时间需晚于出勤时间', 'error'); return; }
   if (duration > 20 * 60) {
@@ -304,32 +319,49 @@ async function confirmPunchDetails(e) {
 
   var btn = document.getElementById('punch-detail-submit');
   var originalText = btn ? btn.textContent : '';
+  function resetSubmitButton() {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText || (pendingType === 'out' ? '确认退勤并记工时' : '确认出勤');
+    }
+  }
   if (btn) { btn.disabled = true; btn.textContent = '定位中…'; }
+  var info;
   try {
-    var info = await ensurePunchLocation();
-    if (!pendingPunch || pendingPunch.type !== pendingType) return;
-    var pending = pendingPunch;
+    info = await ensurePunchLocation();
+  } catch (locErr) {
+    if (pendingPunch && pendingPunch.type === pendingType) {
+      showPunchLocationError(locErr);
+      showToast('定位未完成，可重试或手动选择地点', 'error');
+      resetSubmitButton();
+    }
+    return;
+  }
+
+  if (!pendingPunch || pendingPunch.type !== pendingType) {
+    resetSubmitButton();
+    return;
+  }
+  var pending = pendingPunch;
+  try {
     if (pending.type === 'in') {
       completePunchIn(pending, details, info);
     } else {
       if (pending.offDuty) pending.offDuty.location = info.label;
       completePunchOut(pending, details, info);
     }
-    punchLocSeq++;
-    punchLocState = null;
-    pendingPunch = null;
-    closeModal('punch-detail-modal');
-  } catch (err) {
-    if (pendingPunch) {
-      showPunchLocationError(err);
-      showToast('定位未完成，可重试或手动选择地点', 'error');
-    }
-  } finally {
-    if (btn && pendingPunch) {
-      btn.disabled = false;
-      btn.textContent = originalText || (pendingType === 'out' ? '确认退勤并记工时' : '确认出勤');
-    }
+  } catch (saveErr) {
+    console.error('打卡记录保存失败:', saveErr);
+    var reason = saveErr && saveErr.message ? saveErr.message : '本地存储异常';
+    showToast('定位已完成，但打卡记录保存失败：' + reason + '。请先导出备份并检查存储空间后重试。', 'error');
+    resetSubmitButton();
+    return;
   }
+
+  punchLocSeq++;
+  punchLocState = null;
+  pendingPunch = null;
+  closeModal('punch-detail-modal');
 }
 
 function completePunchIn(pending, details, locationInfo) {
@@ -380,13 +412,23 @@ function completePunchOut(pending, details, locationInfo) {
     remark: '出勤打卡自动生成'
   };
   saveRecord('workHours', item); // 只写当年键，不整块重写
-  var synced = (typeof syncAutoExpenses === 'function') ? syncAutoExpenses() : null;
+  var synced = null;
+  try {
+    synced = (typeof syncAutoExpenses === 'function') ? syncAutoExpenses() : null;
+  } catch (syncErr) {
+    // 工时主记录已落盘，附加费用同步失败不应导致退勤流程重复写入工时。
+    console.error('自动乘务费同步失败:', syncErr);
+  }
   setPunch(null);
-  renderPunchCard();
-  if (currentPage === 'dashboard') renderDashboard();
-  if (currentPage === 'work-hours') renderWorkHours();
-  if (currentPage === 'crew-expense') renderExpenses();
-  if (currentPage === 'overtime') renderOvertime();
+  try {
+    renderPunchCard();
+    if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'work-hours') renderWorkHours();
+    if (currentPage === 'crew-expense') renderExpenses();
+    if (currentPage === 'overtime') renderOvertime();
+  } catch (uiErr) {
+    console.error('打卡后页面刷新失败:', uiErr);
+  }
   var feeText = synced && synced.created > 0 ? '，已自动生成乘务费' : '';
   showToast('本次工时 ' + formatDuration(pending.duration) + '，车次、机车、区段已关联到工时记录' + feeText, 'success');
 }
