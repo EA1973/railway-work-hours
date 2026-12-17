@@ -56,7 +56,11 @@ function setPunch(p) {
   try {
     if (p) localStorage.setItem(PUNCH_KEY, JSON.stringify(p));
     else localStorage.removeItem(PUNCH_KEY);
-  } catch (e) {}
+    return true;
+  } catch (e) {
+    console.error('打卡状态保存失败:', e);
+    return false;
+  }
 }
 
 function cacheLocation(info) {

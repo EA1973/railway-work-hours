@@ -24,6 +24,7 @@ var pendingPunch = null;
 var punchSectionTouched = false;
 var punchLocSeq = 0;
 var punchLocState = null;
+var punchRecoveryPending = false;
 var PUNCH_LOC_FRESH_MS = 30000;
 
 function pad2(n) { return ('0' + n).slice(-2); }
@@ -269,6 +270,62 @@ function closePunchDetails() {
   closeModal('punch-detail-modal');
 }
 
+function currentPunchRole() {
+  var roleEl = document.getElementById('punch-role');
+  var profile = getProfile();
+  return (roleEl && roleEl.value) || profile.defaultRole || 'driver';
+}
+
+// 漏退勤、时间异常、定位始终失败时的安全出口：
+// 先带数据打开手工补录，只有工时真正保存成功后才清除打卡状态。
+function openPunchRecovery() {
+  var p = getPunch();
+  if (!p || !p.onDuty) { showToast('当前没有进行中的打卡', 'error'); return; }
+  var onDuty = p.onDuty;
+  var offTime = nowHM();
+  var offLocation = '';
+  var trainNumber = onDuty.trainNumber || '';
+  var locomotive = onDuty.locomotive || '';
+  var section = onDuty.section || '';
+
+  if (pendingPunch && pendingPunch.type === 'out' && pendingPunch.onDuty) {
+    if (pendingPunch.offDuty) {
+      offTime = pendingPunch.offDuty.time || offTime;
+      offLocation = pendingPunch.offDuty.location || offLocation;
+    }
+    var trainEl = document.getElementById('punch-train-number');
+    var locoEl = document.getElementById('punch-locomotive');
+    var sectionEl = document.getElementById('punch-section');
+    if (trainEl && trainEl.value.trim()) trainNumber = trainEl.value.trim();
+    if (locoEl && locoEl.value.trim()) locomotive = locoEl.value.trim();
+    if (sectionEl && sectionEl.value) section = sectionEl.value;
+  }
+
+  if (!confirm('将打开手工工时补录，并带出车次、机车、区段和出勤时间。\n\n保存成功后才会结束并清除当前打卡；如果取消，打卡状态会保留。')) return;
+
+  var remark = '打卡异常转手工补录';
+  if (offLocation) remark += '；退勤地点：' + offLocation;
+  punchRecoveryPending = true;
+  closePunchDetails();
+  openWorkHourForm(null, {
+    date: onDuty.date,
+    onDutyTime: onDuty.time,
+    offDutyTime: offTime,
+    role: currentPunchRole(),
+    trainType: getProfile().defaultTrainType || '',
+    trainNumber: trainNumber,
+    locomotive: locomotive,
+    section: section,
+    location: onDuty.location || '',
+    remark: remark
+  });
+}
+
+function cancelWorkHourForm() {
+  punchRecoveryPending = false;
+  closeModal('wh-modal');
+}
+
 function punchIn() {
   var p = getPunch();
   if (p && p.onDuty) { showToast('当前已出勤，请先退勤', 'error'); return; }
@@ -290,9 +347,17 @@ function punchOut() {
   // 点击退勤时即冻结时间，避免等待定位和填写车次、机车耽误结算
   var startTs = punchStartTimestamp(p.onDuty);
   var duration = startTs ? Math.round((off.ts - startTs) / 60000) : calcDuration(p.onDuty.time, off.time);
-  if (duration <= 0) { showToast('退勤时间需晚于出勤时间', 'error'); return; }
+  if (!duration || duration <= 0) {
+    showToast('退勤时间需晚于出勤时间；可使用“补录并结束”修正时间', 'error');
+    return;
+  }
   if (duration > 20 * 60) {
-    showToast('出勤已 ' + Math.round(duration / 60) + ' 小时，疑似漏退勤，请手动补录这条工时', 'error');
+    var hours = Math.round(duration / 60);
+    if (confirm('本次出勤已约 ' + hours + ' 小时，超过 20 小时，可能是漏退勤或时间有误。\n\n确定：打开手工补录，保存后结束当前打卡；\n取消：保留当前打卡状态。')) {
+      openPunchRecovery();
+    } else {
+      showToast('可点击打卡卡片下方“补录并结束”处理', 'error');
+    }
     return;
   }
   pendingPunch = { type: 'out', onDuty: p.onDuty, offDuty: off, duration: duration };
@@ -457,7 +522,9 @@ function renderPunchCard() {
   }
   var inBtn = document.getElementById('punch-in-btn');
   var outBtn = document.getElementById('punch-out-btn');
+  var recoveryBtn = document.getElementById('punch-recovery-btn');
   var p = getPunch();
+  if (recoveryBtn) recoveryBtn.style.display = (p && p.onDuty) ? '' : 'none';
   if (p && p.onDuty) {
     var mins = calcDuration(p.onDuty.time, nowHM());
     if (mins < 0) mins = 0;
@@ -1341,7 +1408,7 @@ function renderWorkHours() {
   updateLoadMoreBtn('wh', list.length, firstPage.length);
 }
 
-function openWorkHourForm(editId) {
+function openWorkHourForm(editId, prefill) {
   var title = document.getElementById('wh-modal-title');
   var form = document.getElementById('wh-form');
   form.reset();
@@ -1376,6 +1443,35 @@ function openWorkHourForm(editId) {
     updateSectionOptions();
     prefillLocationToForm();
   }
+
+  if (!editId && prefill) {
+    form.wh_date.value = prefill.date || todayStr();
+    form.wh_onDuty.value = prefill.onDutyTime || '08:00';
+    form.wh_offDuty.value = prefill.offDutyTime || '18:00';
+    form.wh_role.value = prefill.role || getProfile().defaultRole || 'driver';
+    form.wh_trainType.value = prefill.trainType || getProfile().defaultTrainType || '';
+    form.wh_trainNumber.value = prefill.trainNumber || '';
+    form.wh_locomotive.value = prefill.locomotive || '';
+    form.wh_remark.value = prefill.remark || '';
+    if (prefill.trainNumber && typeof onTrainNumberInput === 'function') onTrainNumberInput();
+    if (prefill.direction) form.wh_direction.value = prefill.direction;
+    updateSectionOptions();
+    if (prefill.section) {
+      var sectionSelect = form.wh_section;
+      var exists = Array.prototype.some.call(sectionSelect.options, function(o) { return o.value === prefill.section; });
+      if (!exists) {
+        var opt = document.createElement('option');
+        opt.value = prefill.section;
+        opt.textContent = prefill.section;
+        sectionSelect.appendChild(opt);
+      }
+      sectionSelect.value = prefill.section;
+      if (typeof updateSectionFeeDisplay === 'function') updateSectionFeeDisplay();
+    }
+    var locEl = whLocInput();
+    if (locEl && prefill.location) locEl.value = prefill.location;
+  }
+
   openModal('wh-modal');
 }
 
@@ -1392,8 +1488,8 @@ function submitWorkHour(e) {
     return;
   }
   var duration = calcDuration(onDuty, offDuty);
-  if (duration <= 0) {
-    showToast('退勤时间需晚于出勤时间', 'error');
+  if (!duration || duration <= 0) {
+    showToast('退勤时间需晚于出勤时间；如为跨天或漏退勤，请修正时间后保存', 'error');
     return;
   }
 
@@ -1416,21 +1512,49 @@ function submitWorkHour(e) {
   };
 
   var oldDate = null;
+  var isPunchRecovery = !editId && punchRecoveryPending;
   if (editId) {
     var prev = getWorkHours().find(function(x) { return x.id === editId; });
     if (prev) oldDate = prev.date;
     item.id = editId;
-    showToast('记录已更新', 'success');
   } else {
     item.id = genId('wh');
     item.createdAt = Date.now();
     item.source = 'user';
-    showToast('工时记录已添加', 'success');
+    if (isPunchRecovery) item.recoveredFromPunch = true;
   }
-  saveRecord('workHours', item, oldDate); // 改日期跨计薪年时，先写新键再清旧键
-  syncAutoExpenses(); // 新增/修改工时后，同步自动生成乘务费
+
+  try {
+    saveRecord('workHours', item, oldDate); // 改日期跨计薪年时，先写新键再清旧键
+  } catch (saveErr) {
+    console.error('手工工时保存失败:', saveErr);
+    var reason = saveErr && saveErr.message ? saveErr.message : '本地存储异常';
+    showToast('工时保存失败：' + reason + '。请先导出备份并检查存储空间。', 'error');
+    return;
+  }
+
+  try {
+    syncAutoExpenses(); // 新增/修改工时后，同步自动生成乘务费
+  } catch (syncErr) {
+    console.error('保存工时后同步乘务费失败:', syncErr);
+  }
+
+  punchRecoveryPending = false;
   closeModal('wh-modal');
+
+  if (isPunchRecovery) {
+    var cleared = setPunch(null);
+    if (cleared === false) {
+      showToast('工时已保存，但打卡状态清除失败，请在设置中导出备份后重试', 'error');
+    } else {
+      showToast('补录成功，当前打卡已结束', 'success');
+    }
+  } else {
+    showToast(editId ? '记录已更新' : '工时记录已添加', 'success');
+  }
+
   renderWorkHours();
+  if (typeof renderPunchCard === 'function') renderPunchCard();
   if (currentPage === 'dashboard') renderDashboard();
   if (currentPage === 'crew-expense') renderExpenses();
   if (currentPage === 'overtime') renderOvertime();

@@ -45,6 +45,9 @@
         <option value="assistant">担当角色：副司机</option>
       </select>
       <div id="punch-status" style="font-size:12px;color:#64748b;line-height:1.7">未出勤，点击「出勤」记录开始时间</div>
+      <div style="margin-top:8px;text-align:right">
+        <button type="button" class="btn btn-sm" id="punch-recovery-btn" style="display:none" onclick="openPunchRecovery()">时间/定位异常？补录并结束</button>
+      </div>
     </div>
 
     <div class="tabs" style="width:fit-content">
@@ -670,6 +673,9 @@
           </div>
         </div>
       </div>
+      <div style="padding:0 16px 10px;text-align:left">
+        <button type="button" class="btn btn-sm" onclick="openPunchRecovery()">时间或定位异常？转手工补录并结束</button>
+      </div>
       <div class="modal-footer">
         <button type="button" class="btn" onclick="closePunchDetails()">取消</button>
         <button type="submit" class="btn btn-primary" id="punch-detail-submit">确认出勤</button>
@@ -685,7 +691,7 @@
       <div class="modal-title" id="wh-modal-title">添加工时记录</div>
       <div style="display:flex;align-items:center;gap:8px">
         <button type="button" class="btn btn-secondary btn-sm" onclick="openQrScanner()">📷 扫码录入</button>
-        <button class="modal-close" onclick="closeModal('wh-modal')">&times;</button>
+        <button class="modal-close" onclick="cancelWorkHourForm()">&times;</button>
       </div>
     </div>
     <form id="wh-form" onsubmit="submitWorkHour(event)">
@@ -763,7 +769,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn" onclick="closeModal('wh-modal')">取消</button>
+        <button type="button" class="btn" onclick="cancelWorkHourForm()">取消</button>
         <button type="submit" class="btn btn-primary">保存</button>
       </div>
     </form>
