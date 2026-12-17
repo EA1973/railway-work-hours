@@ -656,6 +656,243 @@ function showToast(msg, type) {
 function openModal(id) { document.getElementById(id).classList.add('active'); }
 function closeModal(id) { document.getElementById(id).classList.remove('active'); }
 
+// ---------- 移动端滚轮日期/时间选择器 ----------
+var WHEEL_ITEM_H = 44;
+var wheelPicker = { overlay: null, titleEl: null, columnsEl: null, clearBtn: null, target: null, kind: 'date', state: null };
+
+function enhanceDateTimeInputs(root) {
+  (root || document).querySelectorAll('input[type="date"], input[type="time"]').forEach(function(input) {
+    if (input.dataset.wheelEnhanced === '1') return;
+    input.dataset.wheelEnhanced = '1';
+    input.dataset.picker = input.type;
+    input.readOnly = true;
+    input.setAttribute('inputmode', 'none');
+    input.classList.add('wheel-picker-input');
+    if (input.closest('.filter-row')) input.dataset.clearable = '1';
+    input.addEventListener('click', function(e) {
+      e.preventDefault();
+      openWheelPickerForInput(input);
+    });
+    input.addEventListener('focus', function() {
+      openWheelPickerForInput(input);
+    });
+  });
+}
+
+function parsePickerDate(value) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+  if (m) return { year: +m[1], month: +m[2], day: +m[3] };
+  var d = new Date();
+  return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+}
+
+function parsePickerTime(value) {
+  var m = /^(\d{2}):(\d{2})$/.exec(value || '');
+  if (m) return { hour: +m[1], minute: +m[2] };
+  var d = new Date();
+  return { hour: d.getHours(), minute: d.getMinutes() };
+}
+
+function daysInMonth(year, month) {
+  return new Date(year, month, 0).getDate();
+}
+
+function wheelValues(start, end, pad) {
+  var arr = [];
+  for (var i = start; i <= end; i++) arr.push(pad ? pad2(i) : String(i));
+  return arr;
+}
+
+function ensureWheelPickerDom() {
+  if (wheelPicker.overlay) return wheelPicker;
+  var overlay = document.createElement('div');
+  overlay.id = 'wheel-picker-overlay';
+  overlay.className = 'wheel-overlay';
+  overlay.innerHTML =
+    '<div class="wheel-sheet" role="dialog" aria-modal="true">' +
+      '<div class="wheel-title" id="wheel-picker-title">选择</div>' +
+      '<div class="wheel-columns" id="wheel-picker-columns"></div>' +
+      '<div class="wheel-footer">' +
+        '<div class="wheel-side">' +
+          '<button type="button" class="wheel-btn clear" id="wheel-picker-clear">清除</button>' +
+        '</div>' +
+        '<div class="wheel-side wheel-right">' +
+          '<button type="button" class="wheel-btn cancel" id="wheel-picker-cancel">取消</button>' +
+          '<button type="button" class="wheel-btn confirm" id="wheel-picker-confirm">设置</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+  wheelPicker.overlay = overlay;
+  wheelPicker.titleEl = overlay.querySelector('#wheel-picker-title');
+  wheelPicker.columnsEl = overlay.querySelector('#wheel-picker-columns');
+  wheelPicker.clearBtn = overlay.querySelector('#wheel-picker-clear');
+
+  overlay.addEventListener('click', function(e) {
+    if (e.target === overlay) closeWheelPicker();
+  });
+  overlay.querySelector('#wheel-picker-cancel').addEventListener('click', closeWheelPicker);
+  overlay.querySelector('#wheel-picker-confirm').addEventListener('click', confirmWheelPicker);
+  wheelPicker.clearBtn.addEventListener('click', clearWheelPickerTarget);
+  return wheelPicker;
+}
+
+function closeWheelPicker() {
+  if (wheelPicker.overlay) wheelPicker.overlay.classList.remove('active');
+  wheelPicker.target = null;
+  wheelPicker.state = null;
+}
+
+function clearWheelPickerTarget() {
+  var input = wheelPicker.target;
+  if (!input) return closeWheelPicker();
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  closeWheelPicker();
+}
+
+function createWheelColumn(values, selectedValue, onChange) {
+  var col = document.createElement('div');
+  col.className = 'wheel-col';
+  var indicator = document.createElement('div');
+  indicator.className = 'wheel-indicator';
+  var ul = document.createElement('ul');
+  var selectedIndex = Math.max(0, values.indexOf(selectedValue));
+  if (selectedIndex < 0) selectedIndex = 0;
+  var items = values.map(function(value, index) {
+    var li = document.createElement('li');
+    li.textContent = value;
+    li.dataset.value = value;
+    if (index === selectedIndex) li.classList.add('selected');
+    li.addEventListener('click', function() {
+      selectIndex(index, true);
+    });
+    ul.appendChild(li);
+    return li;
+  });
+  var scrollTimer = null;
+  function safeScrollTo(top, smooth) {
+    try {
+      if (typeof ul.scrollTo === 'function') {
+        ul.scrollTo({ top: top, behavior: smooth ? 'smooth' : 'auto' });
+      } else {
+        ul.scrollTop = top;
+      }
+    } catch (e) {
+      ul.scrollTop = top;
+    }
+  }
+  function selectedIndexFromScroll() {
+    return Math.max(0, Math.min(values.length - 1, Math.round(ul.scrollTop / WHEEL_ITEM_H)));
+  }
+  function paint(index) {
+    items.forEach(function(li, i) { li.classList.toggle('selected', i === index); });
+  }
+  function selectIndex(index, smooth) {
+    selectedIndex = Math.max(0, Math.min(values.length - 1, index));
+    paint(selectedIndex);
+    safeScrollTo(selectedIndex * WHEEL_ITEM_H, smooth);
+    if (onChange) onChange(values[selectedIndex], selectedIndex);
+  }
+  ul.addEventListener('scroll', function() {
+    window.clearTimeout(scrollTimer);
+    paint(selectedIndexFromScroll());
+    scrollTimer = window.setTimeout(function() {
+      var idx = selectedIndexFromScroll();
+      if (idx !== selectedIndex) selectIndex(idx, false);
+      else safeScrollTo(idx * WHEEL_ITEM_H, true);
+    }, 90);
+  });
+  col.appendChild(ul);
+  col.appendChild(indicator);
+  // 等元素挂载后再设置初始位置；jsdom 无布局时也保留正确 selected 状态。
+  window.setTimeout(function() { ul.scrollTop = selectedIndex * WHEEL_ITEM_H; }, 0);
+  return {
+    el: col,
+    getValue: function() { return values[selectedIndex]; },
+    setValues: function(newValues, selectedValue) {
+      values = newValues;
+      selectedIndex = Math.max(0, values.indexOf(selectedValue));
+      if (selectedIndex < 0) selectedIndex = 0;
+      ul.innerHTML = '';
+      items = values.map(function(value, index) {
+        var li = document.createElement('li');
+        li.textContent = value;
+        li.dataset.value = value;
+        if (index === selectedIndex) li.classList.add('selected');
+        li.addEventListener('click', function() { selectIndex(index, true); });
+        ul.appendChild(li);
+        return li;
+      });
+      paint(selectedIndex);
+      ul.scrollTop = selectedIndex * WHEEL_ITEM_H;
+    },
+    selectIndex: selectIndex
+  };
+}
+
+function openWheelPickerForInput(input) {
+  if (!input) return;
+  if (wheelPicker.overlay && wheelPicker.overlay.classList.contains('active') && wheelPicker.target === input) return;
+  var picker = ensureWheelPickerDom();
+  picker.target = input;
+  picker.kind = input.dataset.picker || (input.type === 'time' ? 'time' : 'date');
+  picker.columnsEl.innerHTML = '';
+  picker.clearBtn.style.display = input.dataset.clearable === '1' ? '' : 'none';
+
+  if (picker.kind === 'time') {
+    var t = parsePickerTime(input.value);
+    picker.titleEl.textContent = '选择时间';
+    var hourCol = createWheelColumn(wheelValues(0, 23, true), pad2(t.hour));
+    var minuteCol = createWheelColumn(wheelValues(0, 59, true), pad2(t.minute));
+    picker.columnsEl.appendChild(hourCol.el);
+    picker.columnsEl.appendChild(minuteCol.el);
+    picker.state = {
+      hour: hourCol,
+      minute: minuteCol,
+      format: function() { return hourCol.getValue() + ':' + minuteCol.getValue(); }
+    };
+  } else {
+    var d = parsePickerDate(input.value);
+    var currentYear = new Date().getFullYear();
+    var years = wheelValues(2000, currentYear + 10, false);
+    var months = wheelValues(1, 12, true);
+    picker.titleEl.textContent = '选择日期';
+    var dayValues = wheelValues(1, daysInMonth(d.year, d.month), true);
+    var yearCol, monthCol, dayCol;
+    function rebuildDays() {
+      var y = +yearCol.getValue();
+      var m = +monthCol.getValue();
+      var maxDay = daysInMonth(y, m);
+      var currentDay = Math.min(+dayCol.getValue(), maxDay);
+      dayCol.setValues(wheelValues(1, maxDay, true), pad2(currentDay));
+    }
+    yearCol = createWheelColumn(years, String(d.year), function() { window.setTimeout(rebuildDays, 0); });
+    monthCol = createWheelColumn(months, pad2(d.month), function() { window.setTimeout(rebuildDays, 0); });
+    dayCol = createWheelColumn(dayValues, pad2(d.day));
+    picker.columnsEl.appendChild(yearCol.el);
+    picker.columnsEl.appendChild(monthCol.el);
+    picker.columnsEl.appendChild(dayCol.el);
+    picker.state = {
+      format: function() {
+        return yearCol.getValue() + '-' + monthCol.getValue() + '-' + dayCol.getValue();
+      }
+    };
+  }
+  picker.overlay.classList.add('active');
+}
+
+function confirmWheelPicker() {
+  var input = wheelPicker.target;
+  if (!input || !wheelPicker.state) { closeWheelPicker(); return; }
+  var value = wheelPicker.state.format();
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  closeWheelPicker();
+}
+
 // ---------- 二维码扫码 ----------
 var qrCurrentTab = 'upload';
 var qrResultData = null;
@@ -1185,7 +1422,7 @@ function changeWhMonth(delta) {
   var daysInMonth = new Date(year, whCurrentMonth, 0).getDate();
   whFilter.dateFrom = year + '-' + month + '-01';
   whFilter.dateTo = year + '-' + month + '-' + String(daysInMonth).padStart(2, '0');
-  var dateInputs = document.querySelectorAll('#page-work-hours input[type="date"]');
+  var dateInputs = document.querySelectorAll('#page-work-hours [data-picker="date"]');
   if (dateInputs[0]) dateInputs[0].value = whFilter.dateFrom;
   if (dateInputs[1]) dateInputs[1].value = whFilter.dateTo;
   renderWorkHours();
@@ -1201,7 +1438,7 @@ function changeExMonth(delta) {
   var daysInMonth = new Date(year, exCurrentMonth, 0).getDate();
   exFilter.dateFrom = year + '-' + month + '-01';
   exFilter.dateTo = year + '-' + month + '-' + String(daysInMonth).padStart(2, '0');
-  var dateInputs = document.querySelectorAll('#page-crew-expense input[type="date"]');
+  var dateInputs = document.querySelectorAll('#page-crew-expense [data-picker="date"]');
   if (dateInputs[0]) dateInputs[0].value = exFilter.dateFrom;
   if (dateInputs[1]) dateInputs[1].value = exFilter.dateTo;
   renderExpenses();
@@ -2207,6 +2444,7 @@ document.addEventListener('click', function(e) {
 
 document.addEventListener('DOMContentLoaded', function() {
   initData();
+  enhanceDateTimeInputs();
   initStationPick();
   renderPunchCard();
   setInterval(renderPunchCard, 60000);
@@ -2226,6 +2464,11 @@ document.addEventListener('deviceready', function() {
     e.preventDefault();
     // 查找所有打开的 Modal
     var openModals = document.querySelectorAll('.modal-overlay.active');
+    var wheelOverlay = document.getElementById('wheel-picker-overlay');
+    if (wheelOverlay && wheelOverlay.classList.contains('active')) {
+      closeWheelPicker();
+      return;
+    }
     if (openModals.length > 0) {
       var topModal = openModals[openModals.length - 1];
       var modalId = topModal.id;
