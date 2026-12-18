@@ -718,7 +718,7 @@ function ensureWheelPickerDom() {
         '</div>' +
         '<div class="wheel-side wheel-right">' +
           '<button type="button" class="wheel-btn cancel" id="wheel-picker-cancel">取消</button>' +
-          '<button type="button" class="wheel-btn confirm" id="wheel-picker-confirm">设置</button>' +
+          '<button type="button" class="wheel-btn confirm" id="wheel-picker-confirm">确认</button>' +
         '</div>' +
       '</div>' +
     '</div>';
