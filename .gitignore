@@ -4,6 +4,14 @@ dist/
 *.aab
 *.zip
 
+# 正式签名密钥与本地签名配置（严禁提交）
+release-signing/
+release-signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
 # 依赖
 node_modules/
 

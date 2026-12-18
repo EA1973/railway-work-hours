@@ -1,0 +1,9 @@
+# Cordova Android release 签名配置示例。
+# 复制为 release-signing.properties 并填写本机绝对路径与密码；该文件不要提交 Git。
+# key.store 使用正斜杠 /，避免 Windows 反斜杠转义问题。
+
+key.store=C:/absolute/path/to/release-signing/railway-release.p12
+key.alias=railway-release
+storeType=PKCS12
+storePassword=请填写密钥库密码
+keyPassword=请填写密钥密码
