@@ -76,11 +76,9 @@ public class MainActivity extends CordovaActivity
 
         // 注入备份桥：网页里调用 window.AndroidBridge.saveBackup(json, fileName)
         // 走 MediaStore 写系统「下载」目录（Android 10+ 免权限，无需 Cordova 插件）
-        if (appView != null && appView.getEngine() != null) {
-            WebView webView = (WebView) appView.getEngine().getView();
-            if (webView != null) {
-                webView.addJavascriptInterface(new BackupBridge(this), "AndroidBridge");
-            }
+        WebView webView = getAppWebView();
+        if (webView != null) {
+            webView.addJavascriptInterface(new BackupBridge(this), "AndroidBridge");
         }
 
         // Set by <content src="index.html" /> in config.xml
@@ -112,10 +110,11 @@ public class MainActivity extends CordovaActivity
     }
 
     private void performDefaultBack() {
-        // 放行本次系统返回，避免 OnBackPressedDispatcher 再次回调自身造成无限拦截。
+        // 放行本次返回分发，避免再次进入自定义回调造成无限拦截；
+        // 无其他回调时由 OnBackPressedDispatcher 的系统兜底完成 Activity 返回。
         if (webBackCallback != null) webBackCallback.setEnabled(false);
         try {
-            super.onBackPressed();
+            getOnBackPressedDispatcher().onBackPressed();
         } finally {
             if (webBackCallback != null && !isFinishing()) webBackCallback.setEnabled(true);
         }
