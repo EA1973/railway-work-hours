@@ -31,6 +31,7 @@ import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
@@ -55,6 +56,14 @@ public class MainActivity extends CordovaActivity
             moveTaskToBack(true);
         }
 
+        // 不依赖 cordova.js 是否加载成功：优先让网页关闭最上层弹窗，网页未拦截时再执行系统默认返回。
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                dispatchWebBack();
+            }
+        });
+
         // 申请定位权限，用于出勤地点自动定位
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, new String[]{
@@ -74,6 +83,34 @@ public class MainActivity extends CordovaActivity
 
         // Set by <content src="index.html" /> in config.xml
         loadUrl(launchUrl);
+    }
+
+    private WebView getAppWebView() {
+        if (appView != null && appView.getEngine() != null) {
+            android.view.View view = appView.getEngine().getView();
+            if (view instanceof WebView) return (WebView) view;
+        }
+        return null;
+    }
+
+    private void dispatchWebBack() {
+        WebView webView = getAppWebView();
+        if (webView == null) {
+            performDefaultBack();
+            return;
+        }
+        webView.evaluateJavascript(
+            "(function(){try{return !!(window.__handleAndroidBack && window.__handleAndroidBack());}catch(e){return false;}})()",
+            value -> {
+                if (!"true".equals(value)) {
+                    runOnUiThread(this::performDefaultBack);
+                }
+            }
+        );
+    }
+
+    private void performDefaultBack() {
+        super.onBackPressed();
     }
 
     /** 备份桥实现：固定文件名覆盖写，避免生成 backup(1).json 之类的副本 */

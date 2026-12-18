@@ -656,6 +656,52 @@ function showToast(msg, type) {
 function openModal(id) { document.getElementById(id).classList.add('active'); }
 function closeModal(id) { document.getElementById(id).classList.remove('active'); }
 
+// 返回键统一关闭栈：滚轮层级可能高于普通弹窗，按实际 z-index 和 DOM 顺序取最上层。
+function getTopActiveOverlay() {
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('.modal-overlay.active'));
+  var wheel = document.getElementById('wheel-picker-overlay');
+  if (wheel && wheel.classList.contains('active')) nodes.push(wheel);
+  if (!nodes.length) return null;
+
+  return nodes.sort(function(a, b) {
+    var za = parseInt(window.getComputedStyle(a).zIndex, 10) || 0;
+    var zb = parseInt(window.getComputedStyle(b).zIndex, 10) || 0;
+    if (za !== zb) return zb - za;
+    return (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) ? 1 : -1;
+  })[0];
+}
+
+function dismissTopOverlay() {
+  var top = getTopActiveOverlay();
+  if (!top) return false;
+
+  if (top.id === 'wheel-picker-overlay') {
+    closeWheelPicker();
+    return true;
+  }
+
+  var modalId = top.id;
+  if (modalId === 'wh-modal' && typeof cancelWorkHourForm === 'function') {
+    cancelWorkHourForm();
+  } else if (modalId === 'qr-modal' && typeof closeQrScanner === 'function') {
+    closeQrScanner();
+  } else if (modalId === 'punch-detail-modal' && typeof closePunchDetails === 'function') {
+    closePunchDetails();
+  } else {
+    top.classList.remove('active');
+  }
+  return true;
+}
+
+function handleAppBack() {
+  return dismissTopOverlay();
+}
+window.__handleAndroidBack = handleAppBack;
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape' && dismissTopOverlay()) e.preventDefault();
+});
+
 // ---------- 移动端滚轮日期/时间选择器 ----------
 var WHEEL_ITEM_H = 44;
 var wheelPicker = { overlay: null, titleEl: null, columnsEl: null, clearBtn: null, target: null, kind: 'date', state: null };
@@ -2466,34 +2512,19 @@ updateExMonthLabel();
   });
 });
 
-// ---------- 安卓返回键处理 ----------
-document.addEventListener('deviceready', function() {
+// ---------- 安卓返回键处理（Cordova 事件；原生 OnBackPressed 还会直接调用 __handleAndroidBack） ----------
+var cordovaBackBound = false;
+function bindCordovaBackButton() {
+  if (cordovaBackBound) return;
+  cordovaBackBound = true;
   document.addEventListener('backbutton', function(e) {
     e.preventDefault();
-    // 查找所有打开的 Modal
-    var openModals = document.querySelectorAll('.modal-overlay.active');
-    var wheelOverlay = document.getElementById('wheel-picker-overlay');
-    if (wheelOverlay && wheelOverlay.classList.contains('active')) {
-      closeWheelPicker();
-      return;
-    }
-    if (openModals.length > 0) {
-      var topModal = openModals[openModals.length - 1];
-      var modalId = topModal.id;
-      // 扫码 Modal 特殊处理：停止摄像头
-      if (modalId === 'qr-modal') {
-        closeQrScanner();
-      } else {
-        closeModal(modalId);
-      }
-    } else {
-      // 没有 Modal 打开，退出应用
-      if (navigator.app && navigator.app.exitApp) {
-        navigator.app.exitApp();
-      }
-    }
+    if (handleAppBack()) return;
+    if (navigator.app && navigator.app.exitApp) navigator.app.exitApp();
   }, false);
-}, false);
+}
+document.addEventListener('deviceready', bindCordovaBackButton, false);
+if (window.cordova) bindCordovaBackButton();
 
 // ---------- 首次设置引导 ----------
 function checkFirstSetup() {
