@@ -44,6 +44,7 @@ public class MainActivity extends CordovaActivity
     /** 备份写入的固定子目录（Downloads/铁路工时管家备份） */
     private static final String BACKUP_SUBDIR = Environment.DIRECTORY_DOWNLOADS + "/铁路工时管家备份";
     private static final String LATEST_NAME = "railway-backup-latest.json";
+    private OnBackPressedCallback webBackCallback;
 
     @Override
     public void onCreate(Bundle savedInstanceState)
@@ -57,12 +58,13 @@ public class MainActivity extends CordovaActivity
         }
 
         // 不依赖 cordova.js 是否加载成功：优先让网页关闭最上层弹窗，网页未拦截时再执行系统默认返回。
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        webBackCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 dispatchWebBack();
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, webBackCallback);
 
         // 申请定位权限，用于出勤地点自动定位
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -110,7 +112,13 @@ public class MainActivity extends CordovaActivity
     }
 
     private void performDefaultBack() {
-        super.onBackPressed();
+        // 放行本次系统返回，避免 OnBackPressedDispatcher 再次回调自身造成无限拦截。
+        if (webBackCallback != null) webBackCallback.setEnabled(false);
+        try {
+            super.onBackPressed();
+        } finally {
+            if (webBackCallback != null && !isFinishing()) webBackCallback.setEnabled(true);
+        }
     }
 
     /** 备份桥实现：固定文件名覆盖写，避免生成 backup(1).json 之类的副本 */
