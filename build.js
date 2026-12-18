@@ -6,6 +6,7 @@
  *   node build.js                 只构建 dist/
  *   node build.js --install       构建 + 同步到 C:\railway-build 打包工程（含版本号）
  *   node build.js --version 7.1.0 临时指定版本号（默认取 package.json）
+ *   node build.js --version 1.0.0-release --version-code 80000
  */
 const fs = require('fs');
 const path = require('path');
@@ -18,11 +19,21 @@ const BUILD_DIR = 'C:\\railway-build';
 const args = process.argv.slice(2);
 const doInstall = args.includes('--install');
 const vIdx = args.indexOf('--version');
+const codeIdx = args.indexOf('--version-code');
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VERSION = vIdx >= 0 ? args[vIdx + 1] : pkg.version;
-if (!/^\d+\.\d+\.\d+$/.test(VERSION)) throw new Error('版本号格式不对：' + VERSION);
-const VERSION_CODE = String(VERSION.split('.').reduce((a, b) => a + b.padStart(2, '0'), ''));
+const versionMatch = VERSION.match(/^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/);
+if (!versionMatch) throw new Error('版本号格式不对：' + VERSION);
+
+const fallbackVersionCode = String(
+  [versionMatch[1], versionMatch[2], versionMatch[3]]
+    .reduce((a, b) => a + b.padStart(2, '0'), '')
+);
+const VERSION_CODE = codeIdx >= 0
+  ? args[codeIdx + 1]
+  : (pkg.android && pkg.android.versionCode != null ? String(pkg.android.versionCode) : fallbackVersionCode);
+if (!/^\d+$/.test(VERSION_CODE)) throw new Error('versionCode 必须是正整数：' + VERSION_CODE);
 
 const read = f => fs.readFileSync(path.join(SRC, f), 'utf8').replace(/\r\n/g, '\n');
 const exists = f => fs.existsSync(path.join(SRC, f));

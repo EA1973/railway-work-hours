@@ -9,6 +9,12 @@
 
 `release-signing/` 内包含密钥库和本机签名属性文件。**密钥库与密码必须另行离线备份**；密钥丢失后将无法向同一应用包名发布可覆盖升级的新版本。
 
+## 版本号规则
+
+- 展示版本名取 `package.json` 的 `version`，允许 `1.0.0-release` 这类后缀。
+- Android 内部 `versionCode` 取 `package.json` 的 `android.versionCode`，必须始终单调递增；版本名改为 `1.0.0` 时不能把 `versionCode` 回退为 `10000`。
+- 也可临时覆盖：`node build.js --version 1.0.0-release --version-code 80000`。
+
 ## 构建前检查
 
 ```powershell
