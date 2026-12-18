@@ -1152,9 +1152,17 @@ function renderPaydayCountdown() {
   var now = new Date();
   var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   var diff = Math.ceil((payday - today) / (1000 * 60 * 60 * 24));
+  var view = paydayCountdownView(diff);
   var countEl = document.getElementById('payday-countdown');
+  var unitEl = document.getElementById('payday-unit');
+  var labelEl = document.getElementById('payday-label');
   var dateEl = document.getElementById('payday-date-text');
-  if (countEl) countEl.textContent = diff <= 0 ? '今天' : diff;
+  if (countEl) countEl.textContent = view.count;
+  if (unitEl) {
+    unitEl.textContent = view.unit ? ' ' + view.unit : '';
+    unitEl.style.display = view.unit ? '' : 'none';
+  }
+  if (labelEl) labelEl.textContent = view.label;
   if (dateEl) dateEl.textContent = payday.getFullYear() + '年' + (payday.getMonth()+1) + '月' + payday.getDate() + '日发薪（遇周末调整）';
 }
 

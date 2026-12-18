@@ -97,6 +97,15 @@ test('下一个发薪日：跨月与跨年', () => {
   assert.strictEqual(c.getMonth(), 0);
 });
 
+test('发薪倒计时：当天不拼接单位“天”', () => {
+  assert.deepStrictEqual(calc.paydayCountdownView(0), {
+    count: '今天', unit: '', label: '今日发薪'
+  });
+  assert.deepStrictEqual(calc.paydayCountdownView(5), {
+    count: '5', unit: '天', label: '距离发薪'
+  });
+});
+
 test('超劳：176 小时阈值', () => {
   assert.strictEqual(calc.overtimeMinutes(176 * 60, 176), 0);
   assert.strictEqual(calc.overtimeMinutes(180 * 60, 176), 240);

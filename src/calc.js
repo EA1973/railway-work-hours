@@ -238,6 +238,14 @@ function nextPaydayFrom(date) {
   return p;
 }
 
+// 发薪倒计时文案：发薪日当天不显示“0 天”或“今天 天”
+function paydayCountdownView(diffDays) {
+  if ((diffDays || 0) <= 0) {
+    return { count: '今天', unit: '', label: '今日发薪' };
+  }
+  return { count: String(diffDays), unit: '天', label: '距离发薪' };
+}
+
 // 超劳分钟数：超出月度阈值的部分
 function overtimeMinutes(totalMinutes, thresholdHours) {
   var th = (thresholdHours || 176) * 60;
@@ -284,6 +292,7 @@ if (typeof module !== 'undefined' && module.exports) {
     payPeriodOfDate: payPeriodOfDate,
     paydayOfMonth: paydayOfMonth,
     nextPaydayFrom: nextPaydayFrom,
+    paydayCountdownView: paydayCountdownView,
     overtimeMinutes: overtimeMinutes,
     summarizeWorkHours: summarizeWorkHours
   };
