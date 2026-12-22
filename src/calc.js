@@ -1,15 +1,17 @@
 // ========== calc.js —— 纯计算层（无 DOM、无存储依赖，可单元测试） ==========
 
 var LOC_CACHE_KEY = 'railway_location_v1';
-// 出勤地点仅限四个地点：西宁机务段、柯柯乘务公寓（按经纬度范围判定）、格尔木机务段、格尔木南折返段
+// 出勤地点：西宁机务段、柯柯乘务公寓（按经纬度范围判定）、格尔木机务段、格尔木南折返段，以及格敦铁路马海站、鱼卡站
 var LOC_STATIONS = [
   { name: '西宁机务段',     lat: 36.607309, lng: 101.824648 },
   { name: '柯柯乘务公寓',   lat: 36.985816, lng: 98.259610,
     box: { latMin: 36.8333, latMax: 37.1000, lngMin: 97.9667, lngMax: 98.5000 } },
   { name: '格尔木机务段',   lat: 36.386530, lng: 94.889983 },
-  { name: '格尔木南折返段', lat: 36.353873, lng: 94.886166 }
+  { name: '格尔木南折返段', lat: 36.353873, lng: 94.886166 },
+  { name: '马海站',         lat: 38.393440, lng: 94.361207 },
+  { name: '鱼卡站',         lat: 38.073589, lng: 94.964302 }
 ];
-var LOC_ALLOWED = ['西宁机务段', '柯柯乘务公寓', '格尔木机务段', '格尔木南折返段'];
+var LOC_ALLOWED = ['西宁机务段', '柯柯乘务公寓', '格尔木机务段', '格尔木南折返段', '马海站', '鱼卡站'];
 var locBusy = false;
 
 function distanceKm(lat1, lng1, lat2, lng2) {
@@ -50,7 +52,7 @@ function nearestStation(lat, lng) {
 
 function buildLocationLabel(lat, lng, accuracy) {
   var r = nearestStation(lat, lng);
-  // 出勤地点只落四个地点之一（机务段/乘务公寓/折返段），距离单独保留供界面展示
+  // 出勤地点只落配置站点之一，距离单独保留供界面展示
   var km = Math.round(r.km * 10) / 10;
   return {
     label: r.station.name,
@@ -69,6 +71,8 @@ function hubOfLocation(location) {
   if (s.indexOf('西宁') >= 0) return '西宁';
   if (s.indexOf('柯柯') >= 0) return '柯柯';
   if (s.indexOf('格尔木') >= 0) return '格尔木';
+  if (s.indexOf('马海') >= 0) return '马海';
+  if (s.indexOf('鱼卡') >= 0) return '鱼卡';
   return '';
 }
 

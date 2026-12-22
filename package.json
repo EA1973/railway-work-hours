@@ -1,8 +1,8 @@
 {
   "name": "railway-work-hours",
-  "version": "1.0.0-release",
+  "version": "1.1.0-release",
   "android": {
-    "versionCode": 80000
+    "versionCode": 80100
   },
   "description": "铁路工时管家 —— 机车乘务员工时、乘务费与出勤记录单机离线应用",
   "private": true,

@@ -124,7 +124,7 @@ test('工时汇总按职务拆分', () => {
   assert.strictEqual(s.driverOvertime, 600);
 });
 
-test('出勤地点：四站判定矩阵', () => {
+test('出勤地点：站点判定矩阵', () => {
   const cases = [
     [36.6202, 101.8143, '西宁机务段'],
     [36.9500, 98.2000, '柯柯乘务公寓'],
@@ -132,16 +132,18 @@ test('出勤地点：四站判定矩阵', () => {
     [36.8333, 97.9667, '柯柯乘务公寓'],
     [36.3826, 94.9070, '格尔木机务段'],
     [36.3550, 94.9040, '格尔木南折返段'],
-    [36.3688, 94.9055, '格尔木机务段']
+    [36.3688, 94.9055, '格尔木机务段'],
+    [38.39344, 94.361207, '马海站'],
+    [38.073589, 94.964302, '鱼卡站']
   ];
   cases.forEach(([lat, lng, expect]) => {
     assert.strictEqual(calc.buildLocationLabel(lat, lng, 10).label, expect, lat + ',' + lng);
   });
 });
 
-test('出勤地点：全域采样恒落四站之内', () => {
-  for (let lat = 35.8; lat <= 37.6; lat += 0.2) {
-    for (let lng = 94.5; lng <= 102.2; lng += 0.35) {
+test('出勤地点：沿线采样恒落已配置站点之内', () => {
+  for (let lat = 35.8; lat <= 38.5; lat += 0.2) {
+    for (let lng = 94.3; lng <= 102.2; lng += 0.35) {
       const label = calc.buildLocationLabel(lat, lng, 20).label;
       assert.ok(calc.LOC_ALLOWED.indexOf(label) >= 0, lat + ',' + lng + ' → ' + label);
     }
@@ -158,15 +160,19 @@ test('GPS 区段：按起终点归属大致判断值乘区段', () => {
   assert.strictEqual(calc.hubOfLocation('西宁机务段'), '西宁');
   assert.strictEqual(calc.hubOfLocation('柯柯乘务公寓（上次定位08:00）'), '柯柯');
   assert.strictEqual(calc.hubOfLocation('格尔木南折返段'), '格尔木');
+  assert.strictEqual(calc.hubOfLocation('马海站'), '马海');
+  assert.strictEqual(calc.hubOfLocation('鱼卡站'), '鱼卡');
   assert.strictEqual(calc.guessSectionFromStations('西宁机务段', '柯柯乘务公寓'), '西宁-柯柯');
   assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '格尔木机务段'), '柯柯-格尔木');
   assert.strictEqual(calc.guessSectionFromStations('格尔木南折返段', '西宁机务段'), '格尔木-西宁');
   assert.strictEqual(calc.guessSectionFromStations('西宁机务段', '格尔木南折返段'), '西宁-格尔木');
 });
 
-test('GPS 区段：同站折返或无定位时不猜测，留给手动选择', () => {
+test('GPS 区段：同站折返、新增站暂无区段映射或无定位时不猜测，留给手动选择', () => {
   assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '柯柯乘务公寓'), '');
   assert.strictEqual(calc.guessSectionFromStations('格尔木机务段', '格尔木南折返段'), '');
+  assert.strictEqual(calc.guessSectionFromStations('马海站', '鱼卡站'), '');
+  assert.strictEqual(calc.guessSectionFromStations('鱼卡站', '鱼卡站'), '');
   assert.strictEqual(calc.guessSectionFromStations('', '西宁机务段'), '');
   assert.strictEqual(calc.guessSectionFromStations('未知地点', '西宁机务段'), '');
 });
