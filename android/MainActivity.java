@@ -36,6 +36,8 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import java.io.OutputStream;
+import java.util.Locale;
+import java.util.UUID;
 
 import org.apache.cordova.*;
 
@@ -120,9 +122,11 @@ public class MainActivity extends CordovaActivity
         }
     }
 
-    /** 备份桥实现：固定文件名覆盖写，避免生成 backup(1).json 之类的副本 */
+    /** 备份桥实现：先写临时文件，完整落盘后再替换固定文件名，避免写一半损坏旧备份 */
     public static class BackupBridge
     {
+        private static final int MAX_FILE_NAME_LENGTH = 100;
+
         private final Context context;
 
         BackupBridge(Context context) {
@@ -132,10 +136,10 @@ public class MainActivity extends CordovaActivity
         @JavascriptInterface
         public String saveBackup(String json, String fileName) {
             if (json == null) return "ERR_EMPTY";
-            String dated = (fileName == null || fileName.trim().isEmpty()) ? "铁路工时管家_备份.json" : fileName.trim();
+            String dated = sanitizeFileName(fileName);
             try {
-                String p1 = writeFile(dated, json);
-                String p2 = writeFile(LATEST_NAME, json);
+                String p1 = writeAtomically(dated, json);
+                String p2 = writeAtomically(LATEST_NAME, json);
                 if (p1 == null && p2 == null) return "ERR_WRITE";
                 return "OK:" + (p2 != null ? p2 : p1);
             } catch (Exception e) {
@@ -143,13 +147,44 @@ public class MainActivity extends CordovaActivity
             }
         }
 
-        /** 写（覆盖）一个文件，返回相对路径；失败返回 null */
-        private String writeFile(String displayName, String json) {
-            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            deleteIfExists(displayName);
+        /** 清洗 JS 传入文件名：只允许落在固定备份目录内，并移除路径分隔符/控制字符 */
+        static String sanitizeFileName(String raw) {
+            String name = raw == null ? "" : raw.trim();
+            if (name.isEmpty()) name = "铁路工时管家_备份.json";
+            name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+            name = name.replaceAll("^\\.+", "_");
+            if (name.isEmpty()) name = "铁路工时管家_备份.json";
 
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".json")) name += ".json";
+            if (name.length() > MAX_FILE_NAME_LENGTH) {
+                String suffix = ".json";
+                String base = name.substring(0, name.length() - suffix.length());
+                int maxBase = MAX_FILE_NAME_LENGTH - suffix.length();
+                name = base.substring(0, Math.min(base.length(), maxBase)) + suffix;
+            }
+            return name;
+        }
+
+        private String writeAtomically(String finalName, String json) {
+            String stagingName = makeStagingName(finalName);
+            Uri uri = writeStagingFile(stagingName, json);
+            if (uri == null) return null;
+            if (!commitStagingFile(uri, finalName)) return null;
+            return BACKUP_SUBDIR + "/" + finalName;
+        }
+
+        private String makeStagingName(String finalName) {
+            String base = finalName.toLowerCase(Locale.ROOT).endsWith(".json")
+                    ? finalName.substring(0, finalName.length() - 5) : finalName;
+            String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+            return "." + base + ".tmp-" + System.currentTimeMillis() + "-" + suffix + ".json";
+        }
+
+        /** 写入 pending 临时文件并 fsync；失败时清理本次临时 URI，旧文件不受影响 */
+        private Uri writeStagingFile(String stagingName, String json) {
+            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
             ContentValues values = new ContentValues();
-            values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, stagingName);
             values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, BACKUP_SUBDIR);
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
@@ -160,14 +195,18 @@ public class MainActivity extends CordovaActivity
                 uri = context.getContentResolver().insert(collection, values);
                 if (uri == null) return null;
                 os = context.getContentResolver().openOutputStream(uri);
-                if (os == null) return null;
+                if (os == null) throw new IllegalStateException("openOutputStream returned null");
                 os.write(json.getBytes("UTF-8"));
                 os.flush();
+                os.getFD().sync();
+                os.close();
+                os = null;
 
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                context.getContentResolver().update(uri, done, null, null);
-                return BACKUP_SUBDIR + "/" + displayName;
+                int updated = context.getContentResolver().update(uri, done, null, null);
+                if (updated <= 0) throw new IllegalStateException("clear IS_PENDING failed");
+                return uri;
             } catch (Exception e) {
                 if (uri != null) {
                     try { context.getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
@@ -180,8 +219,22 @@ public class MainActivity extends CordovaActivity
             }
         }
 
-        /** 同名文件已存在则先删除，保证永远是同一份 */
-        private void deleteIfExists(String displayName) {
+        /** 新文件完整落盘后再删除同名旧文件，并把临时文件改名为正式文件名 */
+        private boolean commitStagingFile(Uri stagingUri, String finalName) {
+            try {
+                deleteExisting(finalName);
+                ContentValues rename = new ContentValues();
+                rename.put(MediaStore.MediaColumns.DISPLAY_NAME, finalName);
+                int updated = context.getContentResolver().update(stagingUri, rename, null, null);
+                return updated > 0;
+            } catch (Exception e) {
+                // 保留 staging 文件，避免替换异常时把唯一新备份也删掉。
+                return false;
+            }
+        }
+
+        /** 同名文件已存在则删除；仅在新备份已完整写入后调用 */
+        private void deleteExisting(String displayName) {
             Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
             String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
             String[] args = new String[]{ displayName, BACKUP_SUBDIR + "/" };

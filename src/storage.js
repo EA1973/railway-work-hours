@@ -7,8 +7,6 @@ var STORAGE_KEYS = {
   userProfile: '__railway_user_profile',
 };
 
-var EMBEDDED_DATA = {"workHours":[],"crewExpenses":[],"userProfile":{"name":"","employeeId":"","defaultTrainType":"","defaultRole":""},"overtimeConfig":{"standardHoursPerDay":10,"driverOvertimeRate":40,"assistantOvertimeRate":18,"monthlyOvertimeThresholdHours":176}};
-
 var DEFAULT_CONFIG = {
   standardHoursPerDay: 10,
   monthlyOvertimeThresholdHours: 176,
@@ -27,7 +25,22 @@ function loadData(key, fallback) {
   } catch(e) { return fallback; }
 }
 function saveData(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch(e) {}
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+    return true;
+  } catch(e) {
+    console.error('本地设置保存失败:', key, e);
+    return false;
+  }
+}
+function readJSONSetting(key, fallback) {
+  return loadData(key, fallback);
+}
+function writeJSONSetting(key, val) {
+  return saveData(key, val);
+}
+function removeSetting(key) {
+  try { localStorage.removeItem(key); } catch (e) { console.error('本地设置删除失败:', key, e); }
 }
 function genId(prefix) {
   return prefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
@@ -40,10 +53,6 @@ function initData() {
   if (!localStorage.getItem(STORAGE_KEYS.userProfile)) saveData(STORAGE_KEYS.userProfile, DEFAULT_PROFILE);
 }
 
-function getWorkHours() { return loadData(STORAGE_KEYS.workHours, []); }
-function setWorkHours(arr) { saveData(STORAGE_KEYS.workHours, arr); }
-function getExpenses() { return loadData(STORAGE_KEYS.crewExpenses, []); }
-function setExpenses(arr) { saveData(STORAGE_KEYS.crewExpenses, arr); }
 function getConfig() { return loadData(STORAGE_KEYS.overtimeConfig, DEFAULT_CONFIG); }
 function setConfig(obj) { saveData(STORAGE_KEYS.overtimeConfig, obj); }
 function getProfile() { return loadData(STORAGE_KEYS.userProfile, DEFAULT_PROFILE); }
@@ -64,7 +73,8 @@ function setPunch(p) {
 }
 
 function cacheLocation(info) {
-  try { localStorage.setItem(LOC_CACHE_KEY, JSON.stringify(info)); } catch (e) {}
+  try { localStorage.setItem(LOC_CACHE_KEY, JSON.stringify(info)); }
+  catch (e) { console.warn('定位缓存写入失败:', e); }
 }
 function getCachedLocation() {
   try { return JSON.parse(localStorage.getItem(LOC_CACHE_KEY) || 'null'); } catch (e) { return null; }
@@ -133,7 +143,9 @@ function knownYears(kind) {
         if (!isNaN(y)) out.push(y);
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn('扫描计薪年键失败:', e);
+  }
   return out.sort(function (a, b) { return a - b; });
 }
 
@@ -248,12 +260,13 @@ function cleanupLegacyIfDue() {
   if (!at || Date.now() - at < LEGACY_KEEP_MS) return;
   ['workHours', 'crewExpenses'].forEach(function (kind) {
     if (localStorage.getItem(LEGACY_KEY[kind]) !== null) {
-      try { localStorage.removeItem(LEGACY_KEY[kind]); } catch (e) {}
+      try { localStorage.removeItem(LEGACY_KEY[kind]); }
+      catch (e) { console.warn('旧存储键清理失败:', kind, e); }
     }
   });
 }
 
-// ---------- 对外读写接口（覆盖旧版单键实现，函数声明后置者生效） ----------
+// ---------- 工时/费用对外读写接口（计薪年分键，旧单键仅作迁移兜底） ----------
 function getWorkHours() { return allRecords('workHours'); }
 function getExpenses() { return allRecords('crewExpenses'); }
 function setWorkHours(arr) { return setAllRecords('workHours', arr); }
@@ -280,6 +293,11 @@ if (typeof module !== 'undefined' && module.exports) {
     migrateStorage: migrateStorage,
     cleanupLegacyIfDue: cleanupLegacyIfDue,
     buildBackup: buildBackup,
+    getConfig: getConfig,
+    DEFAULT_CONFIG: DEFAULT_CONFIG,
+    readJSONSetting: readJSONSetting,
+    writeJSONSetting: writeJSONSetting,
+    removeSetting: removeSetting,
     getWorkHours: function () { return allRecords('workHours'); },
     getExpenses: function () { return allRecords('crewExpenses'); }
   };
@@ -296,7 +314,7 @@ function buildBackup() {
     overtimeConfig: getConfig(),
     userProfile: getProfile(),
     punch: getPunch(),
-    sectionList: (function () { try { return JSON.parse(localStorage.getItem('sectionList') || '[]'); } catch (e) { return []; } })(),
-    sectionRates: (function () { try { return JSON.parse(localStorage.getItem('sectionRates') || '{}'); } catch (e) { return {}; } })()
+    sectionList: readJSONSetting('sectionList', []),
+    sectionRates: readJSONSetting('sectionRates', {})
   };
 }

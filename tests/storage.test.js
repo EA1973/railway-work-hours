@@ -159,3 +159,23 @@ test('工时与费用互不干扰', () => {
   storage.deleteRecordById('workHours', 'l1', '2026-07-01');
   assert.strictEqual(storage.getExpenses().length, 1);
 });
+
+test('默认加班费率只有一套且为当前配置', () => {
+  const { storage } = freshStore();
+  assert.deepStrictEqual(storage.getConfig(), {
+    standardHoursPerDay: 10,
+    monthlyOvertimeThresholdHours: 176,
+    driverOvertimeRate: 50,
+    assistantOvertimeRate: 40
+  });
+});
+
+test('通用设置读写保持 JSON 类型', () => {
+  const { storage } = freshStore();
+  storage.writeJSONSetting('sectionRates', { '西宁-柯柯': 60 });
+  assert.deepStrictEqual(storage.readJSONSetting('sectionRates', {}), { '西宁-柯柯': 60 });
+  storage.writeJSONSetting('setupCompleted', true);
+  assert.strictEqual(storage.readJSONSetting('setupCompleted', false), true);
+  storage.removeSetting('setupCompleted');
+  assert.strictEqual(storage.readJSONSetting('setupCompleted', false), false);
+});

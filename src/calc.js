@@ -12,7 +12,6 @@ var LOC_STATIONS = [
   { name: '鱼卡站',         lat: 38.073589, lng: 94.964302 }
 ];
 var LOC_ALLOWED = ['西宁机务段', '柯柯乘务公寓', '格尔木机务段', '格尔木南折返段', '马海站', '鱼卡站'];
-var locBusy = false;
 
 function distanceKm(lat1, lng1, lat2, lng2) {
   var R = 6371;
@@ -131,59 +130,33 @@ function todayStr() {
 
 // ---------- Toast ----------
 
-function getDateRange(dimension) {
-  var now = new Date();
-  var start, end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (dimension === 'day') {
-    start = new Date(end);
-  } else {
-    var y = end.getFullYear(), m = end.getMonth(), d = end.getDate();
-    if (d <= 25) {
-      start = new Date(y, m - 1, 26);
-      end = new Date(y, m, 25);
-    } else {
-      start = new Date(y, m, 26);
-      end = new Date(y, m + 1, 25);
-    }
-  }
-  return { start: dateStr(start), end: dateStr(end) };
-}
-function getPayPeriodRange() {
-  var now = new Date();
-  var y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
-  var start, end;
-  if (d <= 25) {
-    start = new Date(y, m - 1, 26);
-    end = new Date(y, m, 25);
-  } else {
-    start = new Date(y, m, 26);
-    end = new Date(y, m + 1, 25);
-  }
-  return { start: dateStr(start), end: dateStr(end), startDate: start, endDate: end };
-}
 function dateStr(d) {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
+
+function getDateRange(dimension) {
+  var today = dateStr(new Date());
+  if (dimension === 'day') return { start: today, end: today };
+  var period = payPeriodOfDate(today);
+  return { start: period.start, end: period.end };
+}
+
+function getPayPeriodRange() {
+  var range = getDateRange('month');
+  return {
+    start: range.start,
+    end: range.end,
+    startDate: new Date(range.start + 'T00:00:00'),
+    endDate: new Date(range.end + 'T00:00:00')
+  };
+}
+
 function inRange(dateStrVal, range) {
   return dateStrVal >= range.start && dateStrVal <= range.end;
 }
 
-
 function getNextPayday() {
-  var now = new Date();
-  var y = now.getFullYear(), m = now.getMonth();
-  var payday = new Date(y, m, 18);
-  var day = payday.getDay();
-  if (day === 6) payday.setDate(17);
-  else if (day === 0) payday.setDate(19);
-  var today = new Date(y, m, now.getDate());
-  if (today > payday) {
-    payday = new Date(y, m + 1, 18);
-    day = payday.getDay();
-    if (day === 6) payday.setDate(17);
-    else if (day === 0) payday.setDate(19);
-  }
-  return payday;
+  return nextPaydayFrom(new Date());
 }
 
 // ---------- 计薪周期（26 日 ~ 次月 25 日）与计薪年 ----------

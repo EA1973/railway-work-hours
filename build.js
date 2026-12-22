@@ -4,22 +4,31 @@
  *
  * 用法：
  *   node build.js                 只构建 dist/
- *   node build.js --install       构建 + 同步到 C:\railway-build 打包工程（含版本号）
+ *   node build.js --install       构建 + 同步到打包工程（默认 C:\railway-build）
+ *   node build.js --install --build-dir D:\railway-build
+ *   RAILWAY_BUILD_DIR=/path/to/build node build.js --install
  *   node build.js --version 7.1.0 临时指定版本号（默认取 package.json）
  *   node build.js --version 1.0.0-release --version-code 80000
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT = __dirname;
 const SRC = path.join(ROOT, 'src');
 const DIST = path.join(ROOT, 'dist');
-const BUILD_DIR = 'C:\\railway-build';
 
 const args = process.argv.slice(2);
 const doInstall = args.includes('--install');
 const vIdx = args.indexOf('--version');
 const codeIdx = args.indexOf('--version-code');
+const buildDirIdx = args.indexOf('--build-dir');
+const defaultBuildDir = process.platform === 'win32'
+  ? 'C:\\railway-build'
+  : path.join(os.homedir(), 'railway-build');
+const BUILD_DIR = buildDirIdx >= 0
+  ? args[buildDirIdx + 1]
+  : (process.env.RAILWAY_BUILD_DIR || defaultBuildDir);
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VERSION = vIdx >= 0 ? args[vIdx + 1] : pkg.version;
@@ -86,6 +95,7 @@ console.log('[build] dist/index.html  ' + html.length + ' 字节 (' + kb + ' KB)
 console.log('[build] dist/' + path.basename(namedFile));
 
 if (doInstall) {
+  console.log('[install] 打包工程目录: ' + BUILD_DIR);
   const targets = [
     path.join(BUILD_DIR, 'www', 'index.html'),
     path.join(BUILD_DIR, 'platforms', 'android', 'app', 'src', 'main', 'assets', 'www', 'index.html')

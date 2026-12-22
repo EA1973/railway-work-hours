@@ -29,6 +29,10 @@
 npm test                 # 单元测试（纯计算 + 存储）
 node build.js            # 构建 dist/index.html
 node build.js --install   # 构建并同步到打包工程，同时写入 config.xml / AndroidManifest 版本号
+
+# 打包工程不在默认 C:\railway-build 时：
+node build.js --install --build-dir D:\railway-build
+# 或设置环境变量 RAILWAY_BUILD_DIR=/path/to/cordova-project
 ```
 
 版本号只改 `package.json` 的 `version`，构建时自动写入页面页脚、`config.xml`、`AndroidManifest.xml`。

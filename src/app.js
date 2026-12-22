@@ -19,6 +19,15 @@ function escapeHtml(value) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
   });
 }
+// 用于内联 onclick('id') 中的 ID：先做 JS 字符串转义，再做 HTML 属性转义。
+function escapeHandlerId(value) {
+  return escapeHtml(String(value == null ? '' : value)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n'));
+}
 
 var pendingPunch = null;
 var punchSectionTouched = false;
@@ -26,6 +35,7 @@ var punchLocSeq = 0;
 var punchLocState = null;
 var punchRecoveryPending = false;
 var PUNCH_LOC_FRESH_MS = 30000;
+var locBusy = false;
 
 function pad2(n) { return ('0' + n).slice(-2); }
 function nowHM(d) {
@@ -184,6 +194,7 @@ function startPunchLocation() {
     throw err;
   });
   punchLocState = { status: 'loading', promise: req, at: Date.now() };
+  // 错误已由定位状态和弹窗提示处理，这里仅避免未处理 Promise 拒绝。
   req.catch(function() {});
   return req;
 }
@@ -259,6 +270,7 @@ function openPunchDetails(kind) {
   setPunchLocationFallback(false);
   openModal('punch-detail-modal');
   setTimeout(function() { document.getElementById('punch-train-number').focus(); }, 50);
+  // 定位失败会展示手动选择入口，无需再向上抛出。
   startPunchLocation().catch(function() {});
 }
 
@@ -528,7 +540,7 @@ function renderPunchCard() {
   if (p && p.onDuty) {
     var mins = calcDuration(p.onDuty.time, nowHM());
     if (mins < 0) mins = 0;
-    statusEl.innerHTML = '已出勤 <b>' + p.onDuty.time + '</b>' + (p.onDuty.location ? ' · ' + p.onDuty.location : '') +
+    statusEl.innerHTML = '已出勤 <b>' + escapeHtml(p.onDuty.time) + '</b>' + (p.onDuty.location ? ' · ' + escapeHtml(p.onDuty.location) : '') +
       (p.onDuty.trainNumber || p.onDuty.locomotive || p.onDuty.section ? '<br>车次 <b>' + escapeHtml(p.onDuty.trainNumber || '-') + '</b> · 机车 <b>' + escapeHtml(p.onDuty.locomotive || '-') + '</b>' + (p.onDuty.section ? ' · 区段 <b>' + escapeHtml(p.onDuty.section) + '</b>' : '') : '') +
       '<br>已工作 <b>' + formatDuration(mins) + '</b>，点击「退勤」自动结算工时';
     if (inBtn) { inBtn.disabled = true; inBtn.style.opacity = '.5'; }
@@ -1272,15 +1284,15 @@ function renderDashboard() {
 
   var whTable = document.getElementById('recent-wh');
   whTable.innerHTML = recentWh.length ? recentWh.map(function(w) {
-    return '<tr><td>' + w.date + '</td><td><span class="badge ' + roleBadgeClass(w.role) + '">' + roleLabel(w.role) + '</span></td>' +
-      '<td>' + (w.trainNumber || '-') + (w.locomotive ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">机车 ' + escapeHtml(w.locomotive) + '</div>' : '') + '</td><td class="mono">' + w.onDutyTime + ' - ' + w.offDutyTime + '</td>' +
+    return '<tr><td>' + escapeHtml(w.date) + '</td><td><span class="badge ' + roleBadgeClass(w.role) + '">' + escapeHtml(roleLabel(w.role)) + '</span></td>' +
+      '<td>' + escapeHtml(w.trainNumber || '-') + (w.locomotive ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">机车 ' + escapeHtml(w.locomotive) + '</div>' : '') + '</td><td class="mono">' + escapeHtml(w.onDutyTime) + ' - ' + escapeHtml(w.offDutyTime) + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td></tr>';
   }).join('') : '<tr><td colspan="5" class="empty-state"><div class="text">暂无工时记录</div></td></tr>';
 
   var exTable = document.getElementById('recent-ex');
   exTable.innerHTML = recentEx.length ? recentEx.map(function(e) {
-    return '<tr><td>' + e.date + '</td><td>' + e.trainNumber + '</td><td>' + e.type + '</td>' +
-      '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + roleLabel(e.role) + '</span></td>' +
+    return '<tr><td>' + escapeHtml(e.date) + '</td><td>' + escapeHtml(e.trainNumber || '-') + '</td><td>' + escapeHtml(e.type || '-') + '</td>' +
+      '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + escapeHtml(roleLabel(e.role)) + '</span></td>' +
       '<td class="mono text-right">¥' + e.amount.toFixed(2) + '</td></tr>';
   }).join('') : '<tr><td colspan="5" class="empty-state"><div class="text">暂无费用记录</div></td></tr>';
 }
@@ -1295,8 +1307,8 @@ var DEFAULT_SECTIONS = [
   {name:'柯柯-饮马峡-柯柯',cat:'short'},{name:'柯柯-锡铁山-柯柯',cat:'short'}
 ];
 var PASSENGER_SECTIONS = ['西宁-格尔木','格尔木-西宁'];
-function getSections(){try{var s=JSON.parse(localStorage.getItem('sectionList')||'[]');if(Array.isArray(s)&&s.length)return s;}catch(e){}return JSON.parse(JSON.stringify(DEFAULT_SECTIONS));}
-function saveSections(l){localStorage.setItem('sectionList',JSON.stringify(l));}
+function getSections(){var s=readJSONSetting('sectionList',[]);if(Array.isArray(s)&&s.length)return s;return JSON.parse(JSON.stringify(DEFAULT_SECTIONS));}
+function saveSections(l){writeJSONSetting('sectionList',l);}
 function getAllSectionNames(){return getSections().map(function(s){return s.name;});}
 function getSectionsByCat(c){return getSections().filter(function(s){return s.cat===c;}).map(function(s){return s.name;});}
 function addSection(name,cat){var l=getSections();if(l.find(function(s){return s.name===name;}))return false;l.push({name:name,cat:cat||'short'});saveSections(l);return true;}
@@ -1530,7 +1542,7 @@ function renderMonthlyList() {
     return '<div class="card" style="margin-bottom:12px">' +
       '<div class="card-body" style="padding:14px 16px">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
-          '<div style="font-weight:600;font-size:16px">' + parts[0] + '年' + parseInt(parts[1]) + '月</div>' +
+          '<div style="font-weight:600;font-size:16px">' + escapeHtml(parts[0]) + '年' + parseInt(parts[1], 10) + '月</div>' +
           '<div style="font-size:12px;color:#64748b">' + data.count + ' 趟</div>' +
         '</div>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px">' +
@@ -1575,7 +1587,7 @@ function renderYearlyList() {
     var avgHours = data.count > 0 ? Math.floor(data.hours / data.count) : 0;
     return '<div class="card" style="margin-bottom:12px">' +
       '<div class="card-body" style="padding:16px">' +
-        '<div style="font-weight:700;font-size:18px;margin-bottom:12px;color:#1e3a8a">' + y + '年</div>' +
+        '<div style="font-weight:700;font-size:18px;margin-bottom:12px;color:#1e3a8a">' + escapeHtml(y) + '年</div>' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
           '<div><div style="font-size:11px;color:#64748b;margin-bottom:2px">总工时</div>' +
           '<div style="font-weight:600;font-size:16px">' + hourStr + '</div></div>' +
@@ -1632,17 +1644,17 @@ function appendWorkHourRows(list) {
   var tbody = document.getElementById('wh-table-body');
   tbody.innerHTML = list.map(function(w) {
     return '<tr>' +
-      '<td>' + w.date + '</td>' +
-      '<td><span class="badge ' + roleBadgeClass(w.role) + '">' + roleLabel(w.role) + '</span></td>' +
-      '<td>' + (w.trainType ? trainTypeLabel(w.trainType) : '-') + '</td>' +
-      '<td>' + (w.trainNumber || '-') + '</td>' +
+      '<td>' + escapeHtml(w.date) + '</td>' +
+      '<td><span class="badge ' + roleBadgeClass(w.role) + '">' + escapeHtml(roleLabel(w.role)) + '</span></td>' +
+      '<td>' + escapeHtml(w.trainType ? trainTypeLabel(w.trainType) : '-') + '</td>' +
+      '<td>' + escapeHtml(w.trainNumber || '-') + '</td>' +
       '<td>' + escapeHtml(w.locomotive || '-') + '</td>' +
       '<td>' + escapeHtml(w.section || '-') + (w.location ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">📍' + escapeHtml(w.location) + '</div>' : '') + '</td>' +
-      '<td class="mono">' + w.onDutyTime + ' - ' + w.offDutyTime + '</td>' +
+      '<td class="mono">' + escapeHtml(w.onDutyTime) + ' - ' + escapeHtml(w.offDutyTime) + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td>' +
       '<td class="text-right">' +
-        '<button class="btn btn-sm btn-ghost" onclick="editWorkHour(\'' + w.id + '\')">编辑</button>' +
-        '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteWorkHour(\'' + w.id + '\')">删除</button>' +
+        '<button class="btn btn-sm btn-ghost" onclick="editWorkHour(\'' + escapeHandlerId(w.id) + '\')">编辑</button>' +
+        '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteWorkHour(\'' + escapeHandlerId(w.id) + '\')">删除</button>' +
       '</td></tr>';
   }).join('');
 }
@@ -1655,17 +1667,17 @@ function appendExpenseRows(list) {
     var typeCell = escapeHtml(e.type || '-') +
       (e.autoGenerated ? ' <span style="font-size:10px;color:#0369a1;background:#e0f2fe;padding:1px 5px;border-radius:3px">自动</span>' : '');
     return '<tr>' +
-      '<td>' + e.date + '</td>' +
+      '<td>' + escapeHtml(e.date) + '</td>' +
       '<td>' + trainCell + '</td>' +
       '<td>' + escapeHtml(e.section || '-') + '</td>' +
       '<td class="mono">' + (e.duration ? formatDuration(e.duration) : '-') + '</td>' +
       '<td>' + typeCell + '</td>' +
-      '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + roleLabel(e.role) + '</span></td>' +
+      '<td><span class="badge ' + roleBadgeClass(e.role) + '">' + escapeHtml(roleLabel(e.role)) + '</span></td>' +
       '<td class="mono text-right">¥' + Number(e.amount || 0).toFixed(2) + '</td>' +
       '<td>' + escapeHtml(e.remark || '-') + '</td>' +
       '<td class="text-right">' +
-        '<button class="btn btn-sm btn-ghost" onclick="editExpense(\'' + e.id + '\')">编辑</button>' +
-        '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteExpense(\'' + e.id + '\')">删除</button>' +
+        '<button class="btn btn-sm btn-ghost" onclick="editExpense(\'' + escapeHandlerId(e.id) + '\')">编辑</button>' +
+        '<button class="btn btn-sm btn-ghost" style="color:#dc2626" onclick="deleteExpense(\'' + escapeHandlerId(e.id) + '\')">删除</button>' +
       '</td></tr>';
   }).join('');
 }
@@ -1870,13 +1882,11 @@ var AUTO_EXPENSE_TYPE = '出乘费';
 var AUTO_EXPENSE_SUPPRESSED_KEY = 'railway_auto_expense_suppressed_v1';
 
 function getAutoExpenseSuppressed() {
-  try {
-    var arr = JSON.parse(localStorage.getItem(AUTO_EXPENSE_SUPPRESSED_KEY) || '[]');
-    return Array.isArray(arr) ? arr : [];
-  } catch (e) { return []; }
+  var arr = readJSONSetting(AUTO_EXPENSE_SUPPRESSED_KEY, []);
+  return Array.isArray(arr) ? arr : [];
 }
 function setAutoExpenseSuppressed(arr) {
-  try { localStorage.setItem(AUTO_EXPENSE_SUPPRESSED_KEY, JSON.stringify(arr)); } catch (e) {}
+  writeJSONSetting(AUTO_EXPENSE_SUPPRESSED_KEY, arr);
 }
 function suppressAutoExpense(workHourId) {
   if (!workHourId) return;
@@ -2158,7 +2168,7 @@ function renderOvertime() {
 
   var dBody = document.getElementById('ot-driver-list');
   dBody.innerHTML = driverOtList.length ? driverOtList.map(function(w) {
-    return '<tr><td>' + w.date + '</td><td>' + (w.trainNumber || '-') + '</td>' +
+    return '<tr><td>' + escapeHtml(w.date) + '</td><td>' + escapeHtml(w.trainNumber || '-') + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td>' +
       '<td class="mono" style="color:#64748b">按月汇总</td>' +
       '<td class="mono" style="color:#64748b">-</td></tr>';
@@ -2166,7 +2176,7 @@ function renderOvertime() {
 
   var aBody = document.getElementById('ot-asst-list');
   aBody.innerHTML = asstOtList.length ? asstOtList.map(function(w) {
-    return '<tr><td>' + w.date + '</td><td>' + (w.trainNumber || '-') + '</td>' +
+    return '<tr><td>' + escapeHtml(w.date) + '</td><td>' + escapeHtml(w.trainNumber || '-') + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td>' +
       '<td class="mono" style="color:#64748b">按月汇总</td>' +
       '<td class="mono" style="color:#64748b">-</td></tr>';
@@ -2259,9 +2269,10 @@ var DEFAULT_SECTION_RATES = {
   '柯柯-饮马峡-柯柯': 70, '柯柯-锡铁山-柯柯': 60
 };
 function getSectionRates() {
-  try { return JSON.parse(localStorage.getItem('sectionRates') || '{}') || {}; } catch(e) { return {}; }
+  var rates = readJSONSetting('sectionRates', {});
+  return rates && typeof rates === 'object' && !Array.isArray(rates) ? rates : {};
 }
-function setSectionRates(rates) { localStorage.setItem('sectionRates', JSON.stringify(rates)); }
+function setSectionRates(rates) { writeJSONSetting('sectionRates', rates); }
 function getSectionRate(section) {
   var rates = getSectionRates();
   return rates[section] != null ? rates[section] : (DEFAULT_SECTION_RATES[section] || 0);
@@ -2405,7 +2416,7 @@ function exportAllData() {
   }
 
   if (savedToDisk) {
-    localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
+    writeJSONSetting(LAST_BACKUP_KEY, Date.now());
     renderBackupHint();
     showToast('备份已导出：' + backupFileName(), 'success');
   }
@@ -2414,7 +2425,7 @@ function exportAllData() {
 function renderBackupHint() {
   var el = document.getElementById('backup-hint');
   if (!el) return;
-  var at = parseInt(localStorage.getItem(LAST_BACKUP_KEY) || '0', 10);
+  var at = Number(readJSONSetting(LAST_BACKUP_KEY, 0)) || 0;
   var wh = getWorkHours().length, ex = getExpenses().length;
   var countText = '当前 ' + wh + ' 条工时、' + ex + ' 条费用';
   if (!at) {
@@ -2532,35 +2543,34 @@ function checkFirstSetup() {
   var setupModal = document.getElementById('setup-modal');
   if (setupModal) setupModal.classList.remove('active');
   // 已完成首次设置则跳过
-  if (localStorage.getItem('setupCompleted') === 'true') return;
+  if (readJSONSetting('setupCompleted', false) === true) return;
   // 兼容旧版本：从错误的 'profile' key 迁移数据
-  try {
-    var oldProfile = localStorage.getItem('profile');
-    if (oldProfile) {
-      var op = JSON.parse(oldProfile);
-      if (op && op.name) {
-        setProfile(op);
-        localStorage.removeItem('profile');
-      }
-    }
-  } catch(e) {}
+  var oldProfile = readJSONSetting('profile', null);
+  if (oldProfile && oldProfile.name) {
+    setProfile(oldProfile);
+    removeSetting('profile');
+  }
   // 已填写个人信息则标记完成并跳过（覆盖更新场景）
   try {
     var p = getProfile();
     if (p && p.name && p.employeeId && p.defaultRole) {
-      localStorage.setItem('setupCompleted', 'true');
+      writeJSONSetting('setupCompleted', true);
       return;
     }
-  } catch(e) {}
+  } catch(e) {
+    console.error('检查个人信息完成状态失败:', e);
+  }
   // 已有任何工时记录或费用记录，也认为不是首次安装（覆盖更新场景）
   try {
     var wh = getWorkHours();
     var ex = getExpenses();
     if ((wh && wh.length > 0) || (ex && ex.length > 0)) {
-      localStorage.setItem('setupCompleted', 'true');
+      writeJSONSetting('setupCompleted', true);
       return;
     }
-  } catch(e) {}
+  } catch(e) {
+    console.error('检查历史记录完成状态失败:', e);
+  }
   // 显示引导弹窗
   var modal = document.getElementById('setup-modal');
   if (modal) modal.classList.add('active');
@@ -2576,7 +2586,7 @@ function completeSetup() {
   // 保存个人设置
   var profile = { name: name, employeeId: employeeId, defaultRole: role, defaultTrainType: trainType };
   setProfile(profile);
-  localStorage.setItem('setupCompleted', 'true');
+  writeJSONSetting('setupCompleted', true);
   // 关闭弹窗
   document.getElementById('setup-modal').classList.remove('active');
   showToast('设置完成，欢迎使用！', 'success');
