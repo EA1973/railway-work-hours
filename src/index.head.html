@@ -777,7 +777,7 @@
           </div>
           <div class="form-group">
             <label>值乘区段</label>
-            <select name="wh_section" onchange="updateSectionFeeDisplay()">
+            <select name="wh_section" onchange="onWorkHourSectionChange()">
               <option value="">请选择区段</option>
             </select>
             <div id="wh-section-fee" style="display:none;font-size:12px;color:#059669;margin-top:4px;font-weight:500"></div>
@@ -787,13 +787,23 @@
           <label>机车</label>
           <input type="text" name="wh_locomotive" placeholder="请输入机车号">
         </div>
-        <div class="form-group">
-          <label>出勤地点</label>
-          <input type="text" name="wh_location" readonly placeholder="取最近打卡定位，也可在下方手动选择" style="width:100%;background:#f8fafc">
-          <select name="wh_location_pick" onchange="pickStation(this.value)" style="margin-top:6px">
-            <option value="">手动选择站点（西宁／柯柯／格尔木／格尔木南／马海／鱼卡）</option>
-          </select>
+        <div class="form-row">
+          <div class="form-group">
+            <label>出勤地点</label>
+            <input type="text" name="wh_location" readonly placeholder="按区段起点带出，也可手动选择" style="width:100%;background:#f8fafc">
+            <select name="wh_location_pick" onchange="pickStation(this.value,'start')" style="margin-top:6px">
+              <option value="">手动选择出勤站点</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>退勤地点</label>
+            <input type="text" name="wh_off_location" readonly placeholder="按区段终点带出，也可手动选择" style="width:100%;background:#f8fafc">
+            <select name="wh_off_location_pick" onchange="pickStation(this.value,'end')" style="margin-top:6px">
+              <option value="">手动选择退勤站点</option>
+            </select>
+          </div>
         </div>
+        <div id="wh-location-hint" style="display:none;font-size:11px;line-height:1.5;margin:-4px 0 10px"></div>
         <div class="form-group">
           <label>备注</label>
           <textarea name="wh_remark" placeholder="选填"></textarea>

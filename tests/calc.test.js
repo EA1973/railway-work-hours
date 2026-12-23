@@ -191,6 +191,32 @@ test('首装车间/线路：三个选项与马海敦煌线六个交路模板', (
   assert.strictEqual(calc.getWorkshopOption('mhai-dunhuang').name, '马海/敦煌线');
 });
 
+test('区段端点：马海/敦煌线交路可解析为规范出退勤地点，环形交路不强行解析', () => {
+  assert.deepStrictEqual(calc.sectionEndpoints('柯柯-马海'), {
+    startHub: '柯柯', endHub: '马海', startLabel: '柯柯乘务公寓', endLabel: '马海站'
+  });
+  assert.deepStrictEqual(calc.sectionEndpoints('马海-格尔木'), {
+    startHub: '马海', endHub: '格尔木', startLabel: '马海站', endLabel: '格尔木机务段'
+  });
+  assert.deepStrictEqual(calc.sectionEndpoints('格尔木-柯柯'), {
+    startHub: '格尔木', endHub: '柯柯', startLabel: '格尔木机务段', endLabel: '柯柯乘务公寓'
+  });
+  assert.strictEqual(calc.sectionEndpoints('格尔木-察尔汗-格尔木'), null);
+  assert.strictEqual(calc.sectionEndpoints(''), null);
+
+  const matched = calc.sectionLocationPlan('格尔木-马海', '格尔木南折返段', '马海站');
+  assert.strictEqual(matched.startMatches, true);
+  assert.strictEqual(matched.endMatches, true);
+
+  const mismatched = calc.sectionLocationPlan('柯柯-马海', '马海站', '格尔木机务段');
+  assert.strictEqual(mismatched.startMatches, false);
+  assert.strictEqual(mismatched.endMatches, false);
+
+  const unknown = calc.sectionLocationPlan('柯柯-马海', '', '');
+  assert.strictEqual(unknown.startMatches, null);
+  assert.strictEqual(unknown.endMatches, null);
+});
+
 test('GPS 区段：同站折返、新增站暂无区段映射或无定位时不猜测，留给手动选择', () => {
   assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '柯柯乘务公寓'), '');
   assert.strictEqual(calc.guessSectionFromStations('格尔木机务段', '格尔木南折返段'), '');

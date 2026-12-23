@@ -4,10 +4,15 @@
 // ---------- 出勤/退勤打卡（自动结算工时） ----------
 var PUNCH_KEY = 'railway_punch_v1';
 
-// 统一取出勤地点输入框（避免依赖表单命名访问）
-function whLocInput() {
+// 统一取工时表单地点输入框（避免依赖表单命名访问）
+function whLocationInput(target) {
   var f = document.getElementById('wh-form');
-  return f && f.elements ? f.elements['wh_location'] : null;
+  var name = target === 'end' ? 'wh_off_location' : 'wh_location';
+  return f && f.elements ? f.elements[name] : null;
+}
+
+function whLocInput() {
+  return whLocationInput('start');
 }
 
 function currentLocLabel() {
@@ -66,6 +71,7 @@ function fillPunchSectionOptions(selected) {
 
 function onPunchSectionChange() {
   punchSectionTouched = true;
+  updatePunchSectionSuggestion();
 }
 
 function updatePunchSectionSuggestion(freshLabel) {
@@ -94,7 +100,17 @@ function updatePunchSectionSuggestion(freshLabel) {
   } else {
     note = 'GPS：' + startHub + ' → ' + endHub + '，暂无对应区段，请手动选择';
   }
-  if (hintEl) hintEl.textContent = note;
+  var selectedSection = sel && sel.value ? sel.value : guess;
+  var plan = sectionLocationPlan(selectedSection, startLabel, endLabel);
+  if (plan) {
+    note += '；区段端点：出勤 ' + plan.startLabel + '、退勤 ' + plan.endLabel;
+    if (plan.startMatches === false) note += '；出勤地点与起点不一致，请确认';
+    if (plan.endMatches === false) note += '；退勤地点与终点不一致，请确认';
+  }
+  if (hintEl) {
+    hintEl.textContent = note;
+    hintEl.style.color = (plan && (plan.startMatches === false || plan.endMatches === false)) ? '#b45309' : '';
+  }
 }
 
 function populatePunchLocationPick() {
@@ -329,6 +345,7 @@ function openPunchRecovery() {
     locomotive: locomotive,
     section: section,
     location: onDuty.location || '',
+    offDutyLocation: offLocation || '',
     remark: remark
   });
 }
@@ -569,30 +586,95 @@ function updateLocationDisplay(text) {
 }
 
 function prefillLocationToForm() {
-  var el = whLocInput();
-  if (!el) return;
-  if (el.value) return;
+  var el = whLocationInput('start');
+  if (!el || el.value) return;
   var c = getCachedLocation();
-  if (c && c.label) el.value = c.label;
-}
-
-function initStationPick() {
-  var sel = document.querySelector('[name=wh_location_pick]');
-  if (!sel || sel.options.length > 1) return;
-  for (var i = 0; i < LOC_STATIONS.length; i++) {
-    var opt = document.createElement('option');
-    opt.value = LOC_STATIONS[i].name;
-    opt.textContent = LOC_STATIONS[i].name;
-    sel.appendChild(opt);
+  if (c && c.label) {
+    el.value = c.label;
+    el.dataset.auto = '0';
   }
 }
 
-function pickStation(v) {
-  var sel = document.querySelector('[name=wh_location_pick]');
+function initStationPick() {
+  ['wh_location_pick', 'wh_off_location_pick'].forEach(function(id) {
+    var sel = document.getElementById(id);
+    if (!sel || sel.options.length > 1) return;
+    LOC_STATIONS.forEach(function(station) {
+      var opt = document.createElement('option');
+      opt.value = station.name;
+      opt.textContent = station.name;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+function pickStation(v, target) {
+  var pickId = target === 'end' ? 'wh_off_location_pick' : 'wh_location_pick';
+  var sel = document.getElementById(pickId);
   if (sel) sel.value = '';
   if (!v) return;
-  var el = whLocInput();
-  if (el) el.value = v;
+  var el = whLocationInput(target);
+  if (el) {
+    el.value = v;
+    el.dataset.manual = '1';
+    el.dataset.auto = '0';
+  }
+  var form = document.getElementById('wh-form');
+  if (form && form.wh_section && typeof renderWorkHourLocationHint === 'function') {
+    renderWorkHourLocationHint(form.wh_section.value);
+  }
+}
+
+function renderWorkHourLocationHint(sectionName) {
+  var hint = document.getElementById('wh-location-hint');
+  if (!hint) return;
+  var startEl = whLocationInput('start');
+  var endEl = whLocationInput('end');
+  var start = startEl ? startEl.value : '';
+  var end = endEl ? endEl.value : '';
+  var plan = sectionLocationPlan(sectionName, start, end);
+  if (!plan) {
+    hint.style.display = 'none';
+    hint.textContent = '';
+    hint.style.color = '';
+    return;
+  }
+  var warnings = [];
+  if (start && plan.startMatches === false) warnings.push('出勤地点与「' + plan.startHub + '」不一致');
+  if (end && plan.endMatches === false) warnings.push('退勤地点与「' + plan.endHub + '」不一致');
+  hint.style.display = '';
+  hint.style.color = warnings.length ? '#b45309' : '#64748b';
+  hint.textContent = '按区段对应：出勤 ' + plan.startLabel + ' → 退勤 ' + plan.endLabel +
+    '；实际 GPS 或手动选择优先。' + (warnings.length ? ' 请确认：' + warnings.join('；') + '。' : '');
+}
+
+// 选择区段后只补空值/此前由模板自动带出的值；GPS、历史记录和用户手选值不强制覆盖。
+function applySectionLocationPlan() {
+  var form = document.getElementById('wh-form');
+  if (!form || !form.wh_section) return;
+  var sectionName = form.wh_section.value || '';
+  var endpoints = sectionEndpoints(sectionName);
+  if (endpoints) {
+    [
+      { target: 'start', label: endpoints.startLabel },
+      { target: 'end', label: endpoints.endLabel }
+    ].forEach(function(item) {
+      var el = whLocationInput(item.target);
+      if (!el || el.dataset.manual === '1') return;
+      if (!el.value || el.dataset.auto === '1') {
+        el.value = item.label;
+        el.dataset.auto = '1';
+      }
+    });
+  }
+  var startEl = whLocationInput('start');
+  var endEl = whLocationInput('end');
+  renderWorkHourLocationHint(sectionName, startEl ? startEl.value : '', endEl ? endEl.value : '');
+}
+
+function onWorkHourSectionChange() {
+  updateSectionFeeDisplay();
+  applySectionLocationPlan();
 }
 
 function requestFreshLocation(options) {
@@ -1678,7 +1760,11 @@ function appendWorkHourRows(list) {
       '<td>' + escapeHtml(w.trainType ? trainTypeLabel(w.trainType) : '-') + '</td>' +
       '<td>' + escapeHtml(w.trainNumber || '-') + '</td>' +
       '<td>' + escapeHtml(w.locomotive || '-') + '</td>' +
-      '<td>' + escapeHtml(w.section || '-') + (w.location ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">📍' + escapeHtml(w.location) + '</div>' : '') + '</td>' +
+      '<td>' + escapeHtml(w.section || '-') +
+        ((w.location || w.offDutyLocation) ? '<div style="font-size:11px;color:#94a3b8;margin-top:2px">📍' +
+          escapeHtml(w.location || '-') + (w.offDutyLocation ? ' → ' + escapeHtml(w.offDutyLocation) : '') +
+        '</div>' : '') +
+      '</td>' +
       '<td class="mono">' + escapeHtml(w.onDutyTime) + ' - ' + escapeHtml(w.offDutyTime) + '</td>' +
       '<td class="mono">' + formatDuration(w.duration) + '</td>' +
       '<td class="text-right">' +
@@ -1745,6 +1831,14 @@ function openWorkHourForm(editId, prefill) {
   var form = document.getElementById('wh-form');
   form.reset();
   form.dataset.editId = editId || '';
+  ['wh_location', 'wh_off_location'].forEach(function(name) {
+    var el = form.elements && form.elements[name];
+    if (el) {
+      el.value = '';
+      delete el.dataset.manual;
+      delete el.dataset.auto;
+    }
+  });
 
   if (editId) {
     title.textContent = '编辑工时记录';
@@ -1761,7 +1855,10 @@ function openWorkHourForm(editId, prefill) {
       updateSectionOptions();
       form.wh_section.value = w.section || '';
       form.wh_remark.value = w.remark || '';
-      var locEl = whLocInput(); if (locEl) locEl.value = w.location || '';
+      var locEl = whLocationInput('start');
+      var offLocEl = whLocationInput('end');
+      if (locEl) locEl.value = w.location || '';
+      if (offLocEl) offLocEl.value = w.offDutyLocation || '';
     }
   } else {
     title.textContent = '添加工时记录';
@@ -1800,10 +1897,13 @@ function openWorkHourForm(editId, prefill) {
       sectionSelect.value = prefill.section;
       if (typeof updateSectionFeeDisplay === 'function') updateSectionFeeDisplay();
     }
-    var locEl = whLocInput();
+    var locEl = whLocationInput('start');
+    var offLocEl = whLocationInput('end');
     if (locEl && prefill.location) locEl.value = prefill.location;
+    if (offLocEl && prefill.offDutyLocation) offLocEl.value = prefill.offDutyLocation;
   }
 
+  applySectionLocationPlan();
   openModal('wh-modal');
 }
 
@@ -1839,6 +1939,10 @@ function submitWorkHour(e) {
     remark: form.wh_remark.value || undefined,
     location: (function () {
       var v = (form.elements && form.elements['wh_location'] ? form.elements['wh_location'].value : '') || '';
+      return v || undefined;
+    })(),
+    offDutyLocation: (function () {
+      var v = (form.elements && form.elements['wh_off_location'] ? form.elements['wh_off_location'].value : '') || '';
       return v || undefined;
     })(),
   };

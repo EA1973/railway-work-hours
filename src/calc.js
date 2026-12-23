@@ -104,6 +104,50 @@ function hubOfLocation(location) {
   return '';
 }
 
+var HUB_CANONICAL_STATION = {
+  '西宁': '西宁机务段',
+  '柯柯': '柯柯乘务公寓',
+  '格尔木': '格尔木机务段',
+  '马海': '马海站',
+  '鱼卡': '鱼卡站'
+};
+
+function canonicalStationLabel(hub) {
+  return HUB_CANONICAL_STATION[hub] || '';
+}
+
+// 解析“柯柯-马海”这类两站交路；环形或多站点交路不强行推断端点。
+function sectionEndpoints(sectionName) {
+  var name = String(sectionName || '').trim();
+  if (!name) return null;
+  var parts = name.split('-');
+  if (parts.length !== 2) return null;
+  var startHub = hubOfLocation(parts[0]);
+  var endHub = hubOfLocation(parts[1]);
+  if (!startHub || !endHub || startHub === endHub) return null;
+  return {
+    startHub: startHub,
+    endHub: endHub,
+    startLabel: canonicalStationLabel(startHub),
+    endLabel: canonicalStationLabel(endHub)
+  };
+}
+
+function sectionLocationPlan(sectionName, startLocation, endLocation) {
+  var endpoints = sectionEndpoints(sectionName);
+  if (!endpoints) return null;
+  var startHub = hubOfLocation(startLocation || '');
+  var endHub = hubOfLocation(endLocation || '');
+  return {
+    startHub: endpoints.startHub,
+    endHub: endpoints.endHub,
+    startLabel: endpoints.startLabel,
+    endLabel: endpoints.endLabel,
+    startMatches: startHub ? startHub === endpoints.startHub : null,
+    endMatches: endHub ? endHub === endpoints.endHub : null
+  };
+}
+
 // 按起终点 GPS 归属大致判断值乘区段（仅覆盖默认长交路，同站折返返回空由用户手动选择）
 var SECTION_BY_HUB_PAIR = {
   '西宁|柯柯': '西宁-柯柯',
@@ -290,6 +334,9 @@ if (typeof module !== 'undefined' && module.exports) {
     nearestStation: nearestStation,
     buildLocationLabel: buildLocationLabel,
     hubOfLocation: hubOfLocation,
+    canonicalStationLabel: canonicalStationLabel,
+    sectionEndpoints: sectionEndpoints,
+    sectionLocationPlan: sectionLocationPlan,
     guessSectionFromStations: guessSectionFromStations,
     calcDuration: calcDuration,
     formatDuration: formatDuration,
