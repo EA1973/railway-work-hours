@@ -35,6 +35,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.Locale;
 import java.util.UUID;
@@ -198,7 +199,9 @@ public class MainActivity extends CordovaActivity
                 if (os == null) throw new IllegalStateException("openOutputStream returned null");
                 os.write(json.getBytes("UTF-8"));
                 os.flush();
-                os.getFD().sync();
+                if (os instanceof FileOutputStream) {
+                    ((FileOutputStream) os).getFD().sync();
+                }
                 os.close();
                 os = null;
 
