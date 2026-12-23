@@ -166,6 +166,29 @@ test('GPS 区段：按起终点归属大致判断值乘区段', () => {
   assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '格尔木机务段'), '柯柯-格尔木');
   assert.strictEqual(calc.guessSectionFromStations('格尔木南折返段', '西宁机务段'), '格尔木-西宁');
   assert.strictEqual(calc.guessSectionFromStations('西宁机务段', '格尔木南折返段'), '西宁-格尔木');
+  assert.strictEqual(calc.guessSectionFromStations('柯柯乘务公寓', '马海站'), '柯柯-马海');
+  assert.strictEqual(calc.guessSectionFromStations('马海站', '柯柯乘务公寓'), '马海-柯柯');
+  assert.strictEqual(calc.guessSectionFromStations('马海站', '格尔木机务段'), '马海-格尔木');
+  assert.strictEqual(calc.guessSectionFromStations('格尔木机务段', '马海站'), '格尔木-马海');
+});
+
+test('首装车间/线路：三个选项与马海敦煌线六个交路模板', () => {
+  assert.deepStrictEqual(calc.WORKSHOP_OPTIONS.map(item => item.name), [
+    '马海/敦煌线',
+    '西一车间',
+    '西二车间'
+  ]);
+  assert.deepStrictEqual(calc.getSectionPresetByWorkshop('mhai-dunhuang'), [
+    '柯柯-马海',
+    '马海-柯柯',
+    '马海-格尔木',
+    '格尔木-马海',
+    '柯柯-格尔木',
+    '格尔木-柯柯'
+  ]);
+  assert.deepStrictEqual(calc.getSectionPresetByWorkshop('xiyi-workshop'), []);
+  assert.deepStrictEqual(calc.getSectionPresetByWorkshop('xier-workshop'), []);
+  assert.strictEqual(calc.getWorkshopOption('mhai-dunhuang').name, '马海/敦煌线');
 });
 
 test('GPS 区段：同站折返、新增站暂无区段映射或无定位时不猜测，留给手动选择', () => {

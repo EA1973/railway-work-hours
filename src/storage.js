@@ -14,7 +14,14 @@ var DEFAULT_CONFIG = {
   assistantOvertimeRate: 40,
 };
 
-var DEFAULT_PROFILE = { name: '', employeeId: '', defaultTrainType: '', defaultRole: '' };
+var DEFAULT_PROFILE = {
+  name: '',
+  employeeId: '',
+  defaultTrainType: '',
+  defaultRole: '',
+  workshopId: '',
+  workshopName: ''
+};
 
 // ---------- 数据层 ----------
 function loadData(key, fallback) {
@@ -295,6 +302,9 @@ if (typeof module !== 'undefined' && module.exports) {
     buildBackup: buildBackup,
     getConfig: getConfig,
     DEFAULT_CONFIG: DEFAULT_CONFIG,
+    getProfile: getProfile,
+    setProfile: setProfile,
+    DEFAULT_PROFILE: DEFAULT_PROFILE,
     readJSONSetting: readJSONSetting,
     writeJSONSetting: writeJSONSetting,
     removeSetting: removeSetting,

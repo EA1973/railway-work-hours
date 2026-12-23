@@ -50,8 +50,8 @@ function nowDateStr(d) {
 function fillPunchSectionOptions(selected) {
   var sel = document.getElementById('punch-section');
   if (!sel) return;
-  var names = getAllSectionNames();
-  if (selected && names.indexOf(selected) < 0) names = names.concat([selected]);
+  var names = getFormSectionNames();
+  if (selected && names.indexOf(selected) < 0) names = [selected].concat(names);
   sel.innerHTML = '';
   var first = document.createElement('option');
   first.value = ''; first.textContent = '请选择区段';
@@ -1311,6 +1311,30 @@ function getSections(){var s=readJSONSetting('sectionList',[]);if(Array.isArray(
 function saveSections(l){writeJSONSetting('sectionList',l);}
 function getAllSectionNames(){return getSections().map(function(s){return s.name;});}
 function getSectionsByCat(c){return getSections().filter(function(s){return s.cat===c;}).map(function(s){return s.name;});}
+function getCurrentWorkshopId(){
+  try { return (getProfile() && getProfile().workshopId) || ''; }
+  catch (e) { console.warn('读取车间/线路失败:', e); return ''; }
+}
+// 表单优先使用车间模板；西一、西二没有独立模板时沿用可维护的完整区段列表。
+function getFormSectionNames(){
+  var preset = getSectionPresetByWorkshop(getCurrentWorkshopId());
+  return preset.length ? preset : getAllSectionNames();
+}
+// 老用户在设置中切换到马海/敦煌线时，只补齐缺失交路，不删除已有自定义区段和费用配置。
+function mergeSectionPreset(id){
+  var names = getSectionPresetByWorkshop(id);
+  if (!names.length) return false;
+  var list = getSections();
+  var changed = false;
+  names.forEach(function(name) {
+    if (!list.some(function(s){return s.name === name;})) {
+      list.push({ name: name, cat: 'route' });
+      changed = true;
+    }
+  });
+  if (changed) saveSections(list);
+  return changed;
+}
 function addSection(name,cat){var l=getSections();if(l.find(function(s){return s.name===name;}))return false;l.push({name:name,cat:cat||'short'});saveSections(l);return true;}
 function deleteSection(name){saveSections(getSections().filter(function(s){return s.name!==name;}));}
 
@@ -1331,8 +1355,11 @@ function updateSectionOptions() {
   var direction = document.querySelector('[name=wh_direction]').value;
   var sectionSelect = document.querySelector('[name=wh_section]');
   var current = sectionSelect.value;
+  var workshopPreset = getSectionPresetByWorkshop(getCurrentWorkshopId());
   var list;
-  if (trainType === 'passenger') {
+  if (workshopPreset.length) {
+    list = workshopPreset.slice();
+  } else if (trainType === 'passenger') {
     list = PASSENGER_SECTIONS;
   } else if (direction === 'down') {
     list = getSectionsByCat("down");
@@ -1343,6 +1370,8 @@ function updateSectionOptions() {
   } else {
     list = getAllSectionNames();
   }
+  // 编辑历史记录时，若旧区段不在当前车间模板内，仍保留该值避免下拉被清空。
+  if (current && list.indexOf(current) < 0) list = [current].concat(list);
   sectionSelect.innerHTML = '<option value="">请选择区段</option>';
   list.forEach(function(s) {
     var opt = document.createElement('option');
@@ -2193,6 +2222,7 @@ function renderSettings() {
   f.employeeId.value = p.employeeId || '';
   f.defaultTrainType.value = p.defaultTrainType || '';
   f.defaultRole.value = p.defaultRole || '';
+  if (f.workshopId) f.workshopId.value = p.workshopId || '';
   f.driverRate.value = c.driverOvertimeRate;
   f.assistantRate.value = c.assistantOvertimeRate;
   f.standardHours.value = c.standardHoursPerDay;
@@ -2354,21 +2384,28 @@ function removeSection(name) {
 function saveSettings(e) {
   e.preventDefault();
   var f = document.getElementById('settings-form');
-  var p = {
+  var workshopId = f.workshopId ? (f.workshopId.value || '') : '';
+  var workshopOption = getWorkshopOption(workshopId);
+  var p = Object.assign({}, getProfile(), {
     name: f.name.value.trim(),
     employeeId: f.employeeId.value.trim(),
     defaultTrainType: f.defaultTrainType.value || '',
     defaultRole: f.defaultRole.value || '',
-  };
+    workshopId: workshopId,
+    workshopName: workshopOption ? workshopOption.name : ''
+  });
   var c = {
     standardHoursPerDay: Number(f.standardHours.value) || 10,
     monthlyOvertimeThresholdHours: Number(f.monthlyThreshold.value) || 176,
     driverOvertimeRate: Number(f.driverRate.value) || 50,
     assistantOvertimeRate: Number(f.assistantRate.value) || 40,
   };
+  var sectionPresetChanged = workshopId === 'mhai-dunhuang' ? mergeSectionPreset(workshopId) : false;
   setProfile(p);
   setConfig(c);
-  showToast('保存成功', 'success');
+  if (sectionPresetChanged) renderSectionRatesForm();
+  if (typeof updateSectionOptions === 'function' && document.querySelector('[name=wh_section]')) updateSectionOptions();
+  showToast(sectionPresetChanged ? '保存成功，已补齐马海/敦煌线交路' : '保存成功', 'success');
   if (currentPage === 'overtime') renderOvertime();
   if (currentPage === 'dashboard') renderDashboard();
 }
@@ -2575,17 +2612,40 @@ function checkFirstSetup() {
   var modal = document.getElementById('setup-modal');
   if (modal) modal.classList.add('active');
 }
+function onSetupWorkshopChange() {
+  var select = document.getElementById('setup-workshop');
+  var box = document.getElementById('setup-mhai-box');
+  if (!select || !box) return;
+  box.style.display = select.value === 'mhai-dunhuang' ? '' : 'none';
+}
+
 function completeSetup() {
   var name = document.getElementById('setup-name').value.trim();
   var employeeId = document.getElementById('setup-employeeId').value.trim();
   var trainType = document.getElementById('setup-trainType').value;
   var role = document.getElementById('setup-role').value;
+  var workshopId = document.getElementById('setup-workshop').value;
   if (!name) { showToast('请输入姓名', 'error'); return; }
   if (!employeeId) { showToast('请输入工号', 'error'); return; }
   if (!role) { showToast('请选择担当职务', 'error'); return; }
-  // 保存个人设置
-  var profile = { name: name, employeeId: employeeId, defaultRole: role, defaultTrainType: trainType };
+  if (!workshopId) { showToast('请选择车间/线路', 'error'); return; }
+  var workshop = getWorkshopOption(workshopId);
+  // 保存个人设置；马海/敦煌线首装直接初始化为指定的 6 个交路。
+  var profile = Object.assign({}, getProfile(), {
+    name: name,
+    employeeId: employeeId,
+    defaultRole: role,
+    defaultTrainType: trainType,
+    workshopId: workshopId,
+    workshopName: workshop ? workshop.name : ''
+  });
   setProfile(profile);
+  var presetSections = getSectionPresetByWorkshop(workshopId);
+  if (presetSections.length) {
+    saveSections(presetSections.map(function(sectionName) {
+      return { name: sectionName, cat: 'route' };
+    }));
+  }
   writeJSONSetting('setupCompleted', true);
   // 关闭弹窗
   document.getElementById('setup-modal').classList.remove('active');

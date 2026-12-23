@@ -474,6 +474,16 @@
               </select>
             </div>
           </div>
+          <div class="form-group">
+            <label>车间/线路</label>
+            <select name="workshopId">
+              <option value="">未设置</option>
+              <option value="mhai-dunhuang">马海/敦煌线</option>
+              <option value="xiyi-workshop">西一车间</option>
+              <option value="xier-workshop">西二车间</option>
+            </select>
+            <div style="font-size:11px;color:#94a3b8;margin-top:4px;line-height:1.5">选择“马海/敦煌线”并保存后，会自动补齐 6 个马海方向交路；已有自定义区段不会被删除。</div>
+          </div>
           <div class="form-row">
             <div class="form-group">
               <label>最近打卡定位</label>
@@ -631,6 +641,27 @@
             <option value="assistant">副司机</option>
           </select>
         </div>
+      </div>
+      <div class="form-group" style="margin-bottom:0">
+        <label>车间/线路 *</label>
+        <select id="setup-workshop" onchange="onSetupWorkshopChange()">
+          <option value="">请选择车间或线路</option>
+          <option value="mhai-dunhuang">马海/敦煌线</option>
+          <option value="xiyi-workshop">西一车间</option>
+          <option value="xier-workshop">西二车间</option>
+        </select>
+      </div>
+      <div class="form-group" id="setup-mhai-box" style="display:none;margin-top:12px;margin-bottom:0">
+        <label>马海/敦煌线值乘区段（6 个）</label>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <span style="padding:4px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px">柯柯-马海</span>
+          <span style="padding:4px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px">马海-柯柯</span>
+          <span style="padding:4px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px">马海-格尔木</span>
+          <span style="padding:4px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px">格尔木-马海</span>
+          <span style="padding:4px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px">柯柯-格尔木</span>
+          <span style="padding:4px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px">格尔木-柯柯</span>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.5">完成引导后将初始化为以上 6 个区段；乘务费标准可稍后在“设置 → 区段费用标准”中填写。</div>
       </div>
     </div>
     <div class="modal-footer">

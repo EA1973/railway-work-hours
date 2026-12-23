@@ -170,6 +170,13 @@ test('默认加班费率只有一套且为当前配置', () => {
   });
 });
 
+test('个人设置默认包含车间/线路字段', () => {
+  const { storage } = freshStore();
+  const profile = storage.getProfile();
+  assert.strictEqual(profile.workshopId, '');
+  assert.strictEqual(profile.workshopName, '');
+});
+
 test('通用设置读写保持 JSON 类型', () => {
   const { storage } = freshStore();
   storage.writeJSONSetting('sectionRates', { '西宁-柯柯': 60 });

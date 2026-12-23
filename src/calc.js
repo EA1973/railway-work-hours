@@ -13,6 +13,35 @@ var LOC_STATIONS = [
 ];
 var LOC_ALLOWED = ['西宁机务段', '柯柯乘务公寓', '格尔木机务段', '格尔木南折返段', '马海站', '鱼卡站'];
 
+// 首装引导中的车间/线路选项；西一、西二暂无独立交路模板，沿用用户可维护的通用区段。
+var WORKSHOP_OPTIONS = [
+  { id: 'mhai-dunhuang', name: '马海/敦煌线', preset: 'mhai-dunhuang' },
+  { id: 'xiyi-workshop', name: '西一车间', preset: '' },
+  { id: 'xier-workshop', name: '西二车间', preset: '' }
+];
+
+var MAHAI_DUNHUANG_SECTIONS = [
+  '柯柯-马海',
+  '马海-柯柯',
+  '马海-格尔木',
+  '格尔木-马海',
+  '柯柯-格尔木',
+  '格尔木-柯柯'
+];
+
+function getWorkshopOption(id) {
+  for (var i = 0; i < WORKSHOP_OPTIONS.length; i++) {
+    if (WORKSHOP_OPTIONS[i].id === id) return WORKSHOP_OPTIONS[i];
+  }
+  return null;
+}
+
+function getSectionPresetByWorkshop(id) {
+  var option = getWorkshopOption(id);
+  if (option && option.preset === 'mhai-dunhuang') return MAHAI_DUNHUANG_SECTIONS.slice();
+  return [];
+}
+
 function distanceKm(lat1, lng1, lat2, lng2) {
   var R = 6371;
   var dLat = (lat2 - lat1) * Math.PI / 180;
@@ -81,6 +110,10 @@ var SECTION_BY_HUB_PAIR = {
   '柯柯|西宁': '柯柯-西宁',
   '柯柯|格尔木': '柯柯-格尔木',
   '格尔木|柯柯': '格尔木-柯柯',
+  '柯柯|马海': '柯柯-马海',
+  '马海|柯柯': '马海-柯柯',
+  '马海|格尔木': '马海-格尔木',
+  '格尔木|马海': '格尔木-马海',
   '西宁|格尔木': '西宁-格尔木',
   '格尔木|西宁': '格尔木-西宁'
 };
@@ -248,6 +281,10 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     LOC_STATIONS: LOC_STATIONS,
     LOC_ALLOWED: LOC_ALLOWED,
+    WORKSHOP_OPTIONS: WORKSHOP_OPTIONS,
+    MAHAI_DUNHUANG_SECTIONS: MAHAI_DUNHUANG_SECTIONS,
+    getWorkshopOption: getWorkshopOption,
+    getSectionPresetByWorkshop: getSectionPresetByWorkshop,
     distanceKm: distanceKm,
     inStationBox: inStationBox,
     nearestStation: nearestStation,
